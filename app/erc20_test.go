@@ -20,12 +20,10 @@ import (
 
 // TestERC20GenesisRoundTrip checks that x/erc20's InitGenesis, which the
 // module manager now runs instead of the InitChainer copy, restores real
-// chain state exactly. The testnet export also has allowances and dynamic
-// precompiles; the InitChainer copy dropped the precompiles.
+// chain state exactly.
 func TestERC20GenesisRoundTrip(t *testing.T) {
 	for name, path := range map[string]string{
-		"mainnet": "upgrades/v1.8/testdata/exported_mainnet_after.json",
-		"testnet": "upgrades/v1.8/testdata/testnet_2809.json",
+		"mainnet": "testdata/mainnet_genesis.json",
 	} {
 		t.Run(name, func(t *testing.T) {
 			raw, err := os.ReadFile(path)

@@ -23,25 +23,11 @@ import (
 	"github.com/realiotech/realio-network/app/migrations"
 )
 
-// RealGenesisPath is the actual pre-incident mainnet genesis export used by
-// app/migrations' tests. Lives under app/migrations/testdata (a Go "testdata"
-// directory: ignored by the go tool for build purposes), resolved relative to
-// that package's directory. Tests in other packages keep their own fixture
-// under their own testdata directory and call SetupWithGenesisFile directly.
-const RealGenesisPath = "testdata/recover_genesis.json"
-
 // ConsensusValidatorEntry mirrors the top-level consensus.validators[] shape
 // in the exported genesis (hex address + base64 ed25519 pubkey + power),
 // just enough to pick a ProposerAddress for FinalizeBlock.
 type ConsensusValidatorEntry struct {
 	Address string `json:"address"`
-}
-
-// SetupWithRealGenesis boots a full app against app/migrations' real genesis
-// export (see SetupWithGenesisFile).
-func SetupWithRealGenesis(t *testing.T) (realioApp *RealioNetwork, chainID string, initialHeight int64, proposerAddr []byte, blockTime time.Time) {
-	t.Helper()
-	return SetupWithGenesisFile(t, RealGenesisPath)
 }
 
 // SetupWithGenesisFile boots a full app against the genesis export at

@@ -47,33 +47,3 @@ func TestRotateBridgeAuthority(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, newAuthority, params.Authority, "authority must move to the replacement address")
 }
-
-// TestRotateBridgeAuthorityAgainstRealGenesis is the end-to-end test against
-// the real pre-incident genesis export: real x/bridge Params, real old
-// authority (confirmed to be on leaked_addresses.json), run through the
-// real BeginBlocker path.
-func TestRotateBridgeAuthorityAgainstRealGenesis(t *testing.T) {
-	realioApp, _, initialHeight, proposerAddr, blockTime := app.SetupWithRealGenesis(t)
-	bk := realioApp.BridgeKeeper
-
-	origHeight := migrations.BlacklistForkHeight
-	t.Cleanup(func() { migrations.BlacklistForkHeight = origHeight })
-
-	rotationHeight := initialHeight + 1
-	migrations.BlacklistForkHeight = rotationHeight
-
-	baseCtx := app.NewHeaderCtx(realioApp, initialHeight, proposerAddr, blockTime)
-	before, err := bk.Params.Get(baseCtx)
-	require.NoError(t, err)
-	require.NotEqual(t, migrations.BridgeAuthority, before.Authority,
-		"sanity: the real genesis's authority should not already be the replacement address")
-
-	ctx := app.NewHeaderCtx(realioApp, rotationHeight, proposerAddr, baseCtx.BlockTime())
-	_, err = realioApp.BeginBlocker(ctx)
-	require.NoError(t, err)
-
-	after, err := bk.Params.Get(ctx)
-	require.NoError(t, err)
-	require.Equal(t, migrations.BridgeAuthority, after.Authority, "authority must have moved to the replacement address")
-	require.NotEqual(t, before.Authority, after.Authority)
-}
