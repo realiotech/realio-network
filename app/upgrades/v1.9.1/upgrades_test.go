@@ -1,0 +1,226 @@
+package v191_test
+
+import (
+	"encoding/csv"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"cosmossdk.io/store/prefix"
+	upgradetypes "cosmossdk.io/x/upgrade/types"
+	wasmtypes "github.com/CosmWasm/wasmd/x/wasm/types"
+	sdk "github.com/cosmos/cosmos-sdk/types"
+	"github.com/cosmos/evm/x/erc20"
+	erc20types "github.com/cosmos/evm/x/erc20/types"
+	ibcwasmtypes "github.com/cosmos/ibc-go/modules/light-clients/08-wasm/v10/types"
+
+	"github.com/realiotech/realio-network/app"
+	v9 "github.com/realiotech/realio-network/app/upgrades/v1.9"
+	v191 "github.com/realiotech/realio-network/app/upgrades/v1.9.1"
+	"github.com/realiotech/realio-network/testutil"
+	claimtypes "github.com/realiotech/realio-network/x/claim/types"
+)
+
+// mainnetFixture is the one genesis file the tests run on: an export of
+// mainnet at height 20,855,576, taken on app v1.8.0 before this upgrade. The
+// testnet test runs on the same state under a testnet chain ID.
+const mainnetFixture = "../../testdata/mainnet_genesis.json"
+
+func TestStoreUpgradesFor(t *testing.T) {
+	// Testnet mounted x/wasm and 08-wasm in v1.9.0: only claim is new.
+	require.Equal(t, []string{claimtypes.ModuleName}, v191.StoreUpgradesFor("realionetwork_3300-6").Added)
+
+	// Mainnet takes everything in this one upgrade, and so does any chain
+	// that is not the testnet.
+	all := []string{wasmtypes.ModuleName, ibcwasmtypes.ModuleName, claimtypes.ModuleName}
+	require.Equal(t, all, v191.StoreUpgradesFor("realionetwork_3301-1").Added)
+	require.Equal(t, all, v191.StoreUpgradesFor("local-1").Added)
+}
+
+// setup loads the chain exported in fixture, after dropping the modules in
+// notInstalled from its version map to look like the chain before the
+// upgrade. A non-empty chainIDOverride replaces the fixture's chain ID.
+func setup(t *testing.T, fixture, chainIDOverride string, notInstalled []string) (*app.RealioNetwork, sdk.Context) {
+	t.Helper()
+	realioApp, chainID, initialHeight, proposerAddr, blockTime := app.SetupWithGenesisFile(t, fixture)
+	if chainIDOverride != "" {
+		chainID = chainIDOverride
+	}
+	ctx := app.NewHeaderCtx(realioApp, initialHeight, proposerAddr, blockTime).WithChainID(chainID)
+
+	versionMap := prefix.NewStore(ctx.KVStore(realioApp.GetKey(upgradetypes.StoreKey)), []byte{upgradetypes.VersionMapByte})
+	for _, module := range notInstalled {
+		versionMap.Delete([]byte(module))
+	}
+	return realioApp, ctx
+}
+
+// apply schedules and applies the v1.9.1 upgrade on ctx.
+func apply(t *testing.T, realioApp *app.RealioNetwork, ctx sdk.Context) (sdk.Context, error) {
+	t.Helper()
+	plan := upgradetypes.Plan{Name: v191.UpgradeName, Height: ctx.BlockHeight()}
+	require.NoError(t, realioApp.UpgradeKeeper.ScheduleUpgrade(ctx, plan))
+	ctx = ctx.WithBlockTime(time.Now())
+	return ctx, realioApp.UpgradeKeeper.ApplyUpgrade(ctx, plan)
+}
+
+// upgrade runs v1.9.1 on the chain exported in fixture; see setup.
+func upgrade(t *testing.T, fixture, chainIDOverride string, notInstalled []string) (*app.RealioNetwork, sdk.Context, error) {
+	t.Helper()
+	realioApp, ctx := setup(t, fixture, chainIDOverride, notInstalled)
+	ctx, err := apply(t, realioApp, ctx)
+	return realioApp, ctx, err
+}
+
+// withClaimConfig swaps in a claim configuration for one test.
+func withClaimConfig(t *testing.T, target *v191.ClaimConfig, cfg v191.ClaimConfig) {
+	t.Helper()
+	saved := *target
+	*target = cfg
+	t.Cleanup(func() { *target = saved })
+}
+
+// TestV191OnMainnet is the single step from v1.8.0: x/wasm and x/claim are
+// both installed and configured, and x/erc20 keeps its state.
+func TestV191OnMainnet(t *testing.T) {
+	admin := testutil.GenAddress().String()
+	withClaimConfig(t, &v191.MainnetClaim, v191.ClaimConfig{
+		Admin:      admin,
+		Attacker:   v191.MainnetClaim.Attacker,
+		InflowsCSV: v191.MainnetClaim.InflowsCSV,
+	})
+
+	// Before the upgrade none of these modules is in the version map.
+	realioApp, ctx, err := upgrade(t, mainnetFixture, "", []string{
+		erc20types.ModuleName, wasmtypes.ModuleName, ibcwasmtypes.ModuleName, "claim",
+	})
+	require.NoError(t, err)
+
+	// x/wasm was set up.
+	uploader := sdk.MustAccAddressFromBech32(v9.CodeUploader)
+	params := realioApp.WasmKeeper.GetParams(ctx)
+	require.Equal(t, wasmtypes.AccessTypeAnyOfAddresses.With(uploader), params.CodeUploadAccess)
+
+	// x/claim has the admin, the attacker, and one hacked amount per row of
+	// the incident's figures.
+	gotAdmin, ok := realioApp.ClaimKeeper.GetAdmin(ctx)
+	require.True(t, ok)
+	require.Equal(t, admin, gotAdmin.String())
+	gotAttacker, ok := realioApp.ClaimKeeper.GetAttacker(ctx)
+	require.True(t, ok)
+	require.Equal(t, v191.MainnetClaim.Attacker, gotAttacker.String())
+
+	f, err := os.Open("mainnet-hacked-amounts.csv")
+	require.NoError(t, err)
+	defer f.Close()
+	rows, err := csv.NewReader(f).ReadAll()
+	require.NoError(t, err)
+	hacked, err := realioApp.ClaimKeeper.GetAllHackedAmounts(ctx)
+	require.NoError(t, err)
+	require.Len(t, hacked, len(rows)-1)
+	require.NotEmpty(t, hacked, "mainnet records the incident's figures")
+
+	// The figures add up to exactly what the attacker holds, which is what
+	// lets every victim be paid in full.
+	recorded := sdk.NewCoins()
+	for _, h := range hacked {
+		recorded = recorded.Add(h.Amount...)
+	}
+	require.Equal(t, realioApp.BankKeeper.GetBalance(ctx, gotAttacker, v191.HackedDenom).Amount, recorded.AmountOf(v191.HackedDenom))
+
+	// x/erc20 keeps its params, so permissionless registration stays off.
+	require.False(t, realioApp.Erc20Keeper.GetParams(ctx).PermissionlessRegistration)
+	vm, err := realioApp.UpgradeKeeper.GetModuleVersionMap(ctx)
+	require.NoError(t, err)
+	require.Equal(t, erc20.AppModuleBasic{}.ConsensusVersion(), vm[erc20types.ModuleName])
+}
+
+// TestV191OnTestnet is the step from v1.9.0: x/wasm is already there with
+// its own params, which the upgrade must leave alone, and only x/claim is new.
+func TestV191OnTestnet(t *testing.T) {
+	admin, attacker := testutil.GenAddress().String(), testutil.GenAddress().String()
+	victimA, victimB := testutil.GenAddress().String(), testutil.GenAddress().String()
+	withClaimConfig(t, &v191.TestnetClaim, v191.ClaimConfig{
+		Admin:    admin,
+		Attacker: attacker,
+		InflowsCSV: []byte("address,sent_to_attacker_ario\n" +
+			victimA + ",1000\n" +
+			victimB + ",2500\n"),
+	})
+
+	// Same state as mainnet, under the testnet's chain ID, which is what
+	// selects the testnet configuration and store list.
+	realioApp, ctx := setup(t, mainnetFixture, "realionetwork_3300-6", nil)
+
+	// The params testnet runs with after v1.9.0.
+	testnetParams := wasmtypes.Params{
+		CodeUploadAccess:             wasmtypes.AllowNobody,
+		InstantiateDefaultPermission: wasmtypes.AccessTypeNobody,
+	}
+	require.NoError(t, realioApp.WasmKeeper.SetParams(ctx, testnetParams))
+
+	versionMap := prefix.NewStore(ctx.KVStore(realioApp.GetKey(upgradetypes.StoreKey)), []byte{upgradetypes.VersionMapByte})
+	versionMap.Delete([]byte("claim"))
+
+	ctx, err := apply(t, realioApp, ctx)
+	require.NoError(t, err)
+
+	require.Equal(t, testnetParams, realioApp.WasmKeeper.GetParams(ctx), "wasm params are left as they were")
+
+	gotAdmin, ok := realioApp.ClaimKeeper.GetAdmin(ctx)
+	require.True(t, ok)
+	require.Equal(t, admin, gotAdmin.String())
+
+	// Testnet records its own figures: these two rows, none of mainnet's.
+	hacked, err := realioApp.ClaimKeeper.GetAllHackedAmounts(ctx)
+	require.NoError(t, err)
+	require.Len(t, hacked, 2)
+	got := map[string]sdk.Coins{}
+	for _, h := range hacked {
+		got[h.Address] = h.Amount
+	}
+	require.Equal(t, sdk.NewCoins(sdk.NewInt64Coin(v191.HackedDenom, 1000)), got[victimA])
+	require.Equal(t, sdk.NewCoins(sdk.NewInt64Coin(v191.HackedDenom, 2500)), got[victimB])
+}
+
+// A chain with no claim admin configured halts the upgrade, before it
+// changes anything.
+func TestV191HaltsWithoutAClaimAdmin(t *testing.T) {
+	withClaimConfig(t, &v191.MainnetClaim, v191.ClaimConfig{})
+
+	_, _, err := upgrade(t, mainnetFixture, "", []string{"claim"})
+	require.ErrorContains(t, err, "no admin configured")
+}
+
+// A chain that is neither mainnet nor testnet halts the upgrade instead of
+// being given one of their configurations.
+func TestV191HaltsOnAnUnknownChain(t *testing.T) {
+	withClaimConfig(t, &v191.MainnetClaim, v191.ClaimConfig{Admin: testutil.GenAddress().String()})
+	withClaimConfig(t, &v191.TestnetClaim, v191.ClaimConfig{Admin: testutil.GenAddress().String()})
+
+	_, _, err := upgrade(t, mainnetFixture, "local-1", []string{"claim"})
+	require.ErrorContains(t, err, `no configuration for chain "local-1"`)
+}
+
+// TestClaimConfigForChain: each chain gets its own figures, from its own file.
+func TestClaimConfigForChain(t *testing.T) {
+	mainnetFile, err := os.ReadFile("mainnet-hacked-amounts.csv")
+	require.NoError(t, err)
+	testnetFile, err := os.ReadFile("testnet-hacked-amounts.csv")
+	require.NoError(t, err)
+
+	mainnet, err := v191.ClaimConfigFor("realionetwork_3301-1")
+	require.NoError(t, err)
+	require.Equal(t, mainnetFile, mainnet.InflowsCSV)
+
+	testnet, err := v191.ClaimConfigFor("realionetwork_3300-6")
+	require.NoError(t, err)
+	require.Equal(t, testnetFile, testnet.InflowsCSV)
+
+	require.NotEqual(t, mainnet.InflowsCSV, testnet.InflowsCSV)
+
+	_, err = v191.ClaimConfigFor("local-1")
+	require.Error(t, err)
+}

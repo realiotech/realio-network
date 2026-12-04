@@ -760,3 +760,55 @@ func (suite *KeeperTestSuite) TestClaimDelegationsLeavesOrphanedLockBehind() {
 		multistakingtypes.MultiStakingLockID(newAddr.String(), stranded.String()))
 	suite.Require().False(found, "the new address should have no lock for the stranded validator")
 }
+
+// TestTwoOldAddressesOneNewAddress: a holder who leaked two wallets links
+// both to one new address with two LinkAddress messages. Bank coins and
+// delegations from both end up on that address; the second delegation claim
+// takes the merge path into the delegation the first one created.
+func (suite *KeeperTestSuite) TestTwoOldAddressesOneNewAddress() {
+	oldA, oldB, newAddr := testutil.GenAddress(), testutil.GenAddress(), testutil.GenAddress()
+	amountA, amountB := math.NewInt(1_000_000_000_000), math.NewInt(500_000_000_000)
+
+	suite.fund(oldA, math.NewInt(100))
+	suite.fund(oldB, math.NewInt(250))
+	suite.delegate(oldA, amountA)
+	suite.delegate(oldB, amountB)
+
+	delA, err := suite.app.StakingKeeper.GetDelegation(suite.ctx, oldA, suite.validator)
+	suite.Require().NoError(err)
+	delB, err := suite.app.StakingKeeper.GetDelegation(suite.ctx, oldB, suite.validator)
+	suite.Require().NoError(err)
+	wantShares := delA.Shares.Add(delB.Shares)
+
+	srv := keeper.NewMsgServerImpl(suite.app.ClaimKeeper)
+	for _, old := range []sdk.AccAddress{oldA, oldB} {
+		_, err = srv.LinkAddress(suite.ctx, &types.MsgLinkAddress{
+			Admin: suite.admin, OldAddress: old.String(), NewAddress: newAddr.String(),
+		})
+		suite.Require().NoError(err, "linking %s to the shared new address", old)
+	}
+
+	for _, old := range []sdk.AccAddress{oldA, oldB} {
+		_, err = srv.MigrateBankBalance(suite.ctx, &types.MsgMigrateBankBalance{Admin: suite.admin, OldAddress: old.String()})
+		suite.Require().NoError(err)
+		_, err = srv.ClaimDelegations(suite.ctx, &types.MsgClaimDelegations{Admin: suite.admin, OldAddress: old.String()})
+		suite.Require().NoError(err)
+	}
+
+	suite.Require().Equal(math.NewInt(350), suite.balance(newAddr))
+
+	newDel, err := suite.app.StakingKeeper.GetDelegation(suite.ctx, newAddr, suite.validator)
+	suite.Require().NoError(err)
+	suite.Require().True(newDel.Shares.Equal(wantShares), "shares from both old addresses")
+
+	lock, found := suite.app.MultiStakingKeeper.GetMultiStakingLock(suite.ctx,
+		multistakingtypes.MultiStakingLockID(newAddr.String(), suite.validator.String()))
+	suite.Require().True(found)
+	suite.Require().True(lock.LockedCoin.Amount.Equal(amountA.Add(amountB)))
+
+	for _, old := range []sdk.AccAddress{oldA, oldB} {
+		suite.Require().True(suite.balance(old).IsZero())
+		_, err = suite.app.StakingKeeper.GetDelegation(suite.ctx, old, suite.validator)
+		suite.Require().Error(err, "old delegation is gone")
+	}
+}

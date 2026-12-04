@@ -70,6 +70,10 @@ address an admin names is the one being emptied, never where it empties to.
 that `old_address` is not already linked, and that `new_address` is not itself
 someone's `old_address` (no chains — link to the end of the chain instead).
 
+To consolidate several leaked wallets of one holder, link each old address to
+the same `new_address`: one `MsgLinkAddress` per old address, or a single
+`MsgLinkAddresses` batch. Each old address then claims into that one address.
+
 > **No tx CLI.** `GetTxCmd()` returns `nil` — these messages are submitted as
 > generated/signed transactions, not through `realio-networkd tx claim ...`.
 
@@ -298,8 +302,15 @@ amount, a duplicate address, or the attacker itself.
 
 ## Module wiring
 
-- The v1.8 upgrade mounts the store (`app/upgrades/v1.8/constants.go`), the
-  first release to ship the module.
+- The v1.9.1 upgrade (`app/upgrades/v1.9.1`) mounts the store, the first
+  release to ship the module, and sets the admin, the attacker and the hacked
+  amounts. No message sets them, so that upgrade is the only source. Each
+  chain gets only its own values, chosen by chain ID: the hacked amounts come
+  from `mainnet-hacked-amounts.csv` or `testnet-hacked-amounts.csv` in
+  `app/upgrades/v1.9.1`. An empty admin, or a chain ID that is neither
+  mainnet nor testnet, halts the upgrade.
+  Mainnet takes v1.9.1 in one step from v1.8.0 and also installs x/wasm;
+  testnet, already on v1.9.0, only gets x/claim.
 - The module account has no mint or burn rights and serves only as the escrow
   waypoint for `MsgMigrateBankBalance`. Adding it to `maccPerms` also puts it in
   `x/blacklist`'s and `x/asset`'s allow lists, which makes both hops legal; the

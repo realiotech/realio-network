@@ -57,7 +57,7 @@ const (
 	//
 	// Their sum is exactly the attacker's balance, to the unit, which is
 	// what makes a full recovery possible and is asserted below.
-	attackerInflowPath = "../testdata/attacker-inflow-wallets-balances.csv"
+	attackerInflowPath = "../../../app/upgrades/v1.9.1/mainnet-hacked-amounts.csv"
 
 	// dstrxBalancesSlot is where DSTRX keeps its _balances mapping, i.e.
 	// the contract is laid out the way OpenZeppelin's ERC20 is: _balances

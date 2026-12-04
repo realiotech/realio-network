@@ -234,9 +234,9 @@ func (k Keeper) IsLinked(ctx context.Context, old sdk.AccAddress) bool {
 	return err == nil && ok
 }
 
-// SetLink records that old has been linked to new.
-func (k Keeper) SetLink(ctx context.Context, old, new sdk.AccAddress) error {
-	return k.AddressLinks.Set(ctx, old, new)
+// SetLink records that oldAddr has been linked to newAddr.
+func (k Keeper) SetLink(ctx context.Context, oldAddr, newAddr sdk.AccAddress) error {
+	return k.AddressLinks.Set(ctx, oldAddr, newAddr)
 }
 
 // GetAllLinks returns every recorded old->new address link, in ascending
