@@ -6,6 +6,7 @@ import (
 	errorsmod "cosmossdk.io/errors"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	sdkerrors "github.com/cosmos/cosmos-sdk/types/errors"
+	govtypes "github.com/cosmos/cosmos-sdk/x/gov/types"
 	"github.com/ethereum/go-ethereum/common"
 
 	"github.com/realiotech/realio-network/x/claim/types"
@@ -171,6 +172,56 @@ func (ms msgServer) ClaimTokens(ctx context.Context, msg *types.MsgClaimTokens) 
 		NewAddress:          newAddr.String(),
 		Erc20ContractsSwept: erc20Swept,
 	}, nil
+}
+
+// UpdateHackedAmounts applies a governance-approved change to the hacked
+// amounts of addresses that already have one. Everything is validated before
+// anything is written, so a bad entry rejects the whole message instead of
+// leaving half of it applied.
+func (ms msgServer) UpdateHackedAmounts(ctx context.Context, msg *types.MsgUpdateHackedAmounts) (*types.MsgUpdateHackedAmountsResponse, error) {
+	if ms.authority != msg.Authority {
+		return nil, errorsmod.Wrapf(govtypes.ErrInvalidSigner, "invalid authority; expected %s, got %s", ms.authority, msg.Authority)
+	}
+	if len(msg.Updates) == 0 {
+		return nil, errorsmod.Wrap(sdkerrors.ErrInvalidRequest, "updates must not be empty")
+	}
+
+	attacker, _ := ms.GetAttacker(ctx)
+	seen := make(map[string]bool, len(msg.Updates))
+	addrs := make([]sdk.AccAddress, len(msg.Updates))
+	for i, entry := range msg.Updates {
+		addr, err := sdk.AccAddressFromBech32(entry.OldAddress)
+		if err != nil {
+			return nil, errorsmod.Wrapf(sdkerrors.ErrInvalidAddress, "updates[%d]: old_address %q: %s", i, entry.OldAddress, err)
+		}
+		if attacker.Equals(addr) {
+			return nil, errorsmod.Wrapf(sdkerrors.ErrInvalidRequest, "updates[%d]: %s is the attacker; it is owed no payout", i, entry.OldAddress)
+		}
+		if seen[string(addr)] {
+			return nil, errorsmod.Wrapf(sdkerrors.ErrInvalidRequest, "updates[%d]: %s appears more than once", i, entry.OldAddress)
+		}
+		seen[string(addr)] = true
+
+		if entry.Amount.IsZero() || entry.Amount.Validate() != nil {
+			return nil, errorsmod.Wrapf(sdkerrors.ErrInvalidCoins, "updates[%d]: amount %q must be valid and not empty", i, entry.Amount)
+		}
+
+		current, err := ms.GetHackedAmount(ctx, addr)
+		if err != nil {
+			return nil, err
+		}
+		if current.IsZero() {
+			return nil, errorsmod.Wrapf(sdkerrors.ErrNotFound, "updates[%d]: no hacked amount recorded for %s (never recorded, or already paid)", i, entry.OldAddress)
+		}
+		addrs[i] = addr
+	}
+
+	for i, addr := range addrs {
+		if err := ms.SetHackedAmount(ctx, addr, msg.Updates[i].Amount); err != nil {
+			return nil, err
+		}
+	}
+	return &types.MsgUpdateHackedAmountsResponse{}, nil
 }
 
 // authorizeClaim is the gate every Claim message passes through: the

@@ -62,6 +62,10 @@ type Keeper struct {
 	// key pair and an Int.
 	HackedAmounts collections.Map[collections.Pair[sdk.AccAddress, string], math.Int]
 
+	// authority is the x/gov module account, the only signer of
+	// MsgUpdateHackedAmounts. It is a bech32 string, as the message carries.
+	authority string
+
 	stakingKeeper      *stakingkeeper.Keeper
 	distrKeeper        distrkeeper.Keeper
 	multiStakingKeeper multistakingkeeper.Keeper
@@ -78,6 +82,7 @@ type Keeper struct {
 
 func NewKeeper(
 	storeService corestore.KVStoreService,
+	authority string,
 	stakingKeeper *stakingkeeper.Keeper,
 	distrKeeper distrkeeper.Keeper,
 	multiStakingKeeper multistakingkeeper.Keeper,
@@ -93,6 +98,7 @@ func NewKeeper(
 		Attacker:     collections.NewItem(sb, types.AttackerKey, "attacker", collcodec.KeyToValueCodec(sdk.AccAddressKey)),
 		HackedAmounts: collections.NewMap(sb, types.HackedAmountKeyPrefix, "hacked_amounts",
 			collections.PairKeyCodec(sdk.AccAddressKey, collections.StringKey), sdk.IntValue),
+		authority:          authority,
 		stakingKeeper:      stakingKeeper,
 		distrKeeper:        distrKeeper,
 		multiStakingKeeper: multiStakingKeeper,
@@ -109,6 +115,10 @@ func NewKeeper(
 	k.Schema = schema
 	return k
 }
+
+// GetAuthority returns the x/gov module account, the signer
+// MsgUpdateHackedAmounts requires.
+func (k Keeper) GetAuthority() string { return k.authority }
 
 // GetAdmin returns the address currently authorized to submit
 // any of the module's messages, and whether one has been configured
@@ -147,8 +157,8 @@ func (k Keeper) SetAttacker(ctx context.Context, attacker sdk.AccAddress) error 
 // SetHackedAmount records amount as what the attacker took from addr and
 // has not yet repaid, replacing anything recorded before. An empty amount
 // clears the record. This is how the figure gets on chain -- genesis and
-// chain-upgrade handlers call it; no message does, so the only way to
-// change what a payout will be is to change state the way an upgrade does.
+// chain-upgrade handlers and MsgUpdateHackedAmounts (governance) call it.
+// The admin has no message that changes it.
 func (k Keeper) SetHackedAmount(ctx context.Context, addr sdk.AccAddress, amount sdk.Coins) error {
 	if err := amount.Validate(); err != nil {
 		return errorsmod.Wrapf(sdkerrors.ErrInvalidCoins, "hacked amount for %s: %s", addr, err)

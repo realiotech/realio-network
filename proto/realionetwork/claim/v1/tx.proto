@@ -21,10 +21,11 @@ option go_package = "github.com/realiotech/realio-network/x/claim/types";
 // wants them to land together can put several in one transaction, which
 // recovers exactly the atomicity the split gives up.
 //
-// Every message is gated on the module's configured admin. Nothing in this
-// module is open to the address being recovered, to its holder, or to
-// governance: the admin is the sole authority, and there is no message
-// that changes who the admin is.
+// Every recovery message is gated on the module's configured admin. Nothing
+// in this module is open to the address being recovered or to its holder,
+// and there is no message that changes who the admin is. The one thing
+// governance controls is the list of hacked amounts the payout reads:
+// UpdateHackedAmounts, gated on the x/gov module account.
 service Msg {
   option (cosmos.msg.v1.service) = true;
   rpc LinkAddress(MsgLinkAddress) returns (MsgLinkAddressResponse);
@@ -32,6 +33,7 @@ service Msg {
   rpc ClaimDelegations(MsgClaimDelegations) returns (MsgClaimDelegationsResponse);
   rpc MigrateBankBalance(MsgMigrateBankBalance) returns (MsgMigrateBankBalanceResponse);
   rpc ClaimTokens(MsgClaimTokens) returns (MsgClaimTokensResponse);
+  rpc UpdateHackedAmounts(MsgUpdateHackedAmounts) returns (MsgUpdateHackedAmountsResponse);
 }
 
 // MsgLinkAddress records that old_address was recovered to new_address. It
@@ -181,3 +183,40 @@ message MsgClaimTokensResponse {
   // non-zero balance to move.
   uint64 erc20_contracts_swept = 2;
 }
+
+// HackedAmountEntry is one old_address -> amount pair in a
+// MsgUpdateHackedAmounts.
+message HackedAmountEntry {
+  // old_address is the bech32 address the attacker took the funds from. It
+  // must already have a hacked amount recorded.
+  string old_address = 1;
+
+  // amount is the new total owed to old_address, paid out of the attacker. It
+  // replaces the recorded amount in every denom, and must be valid and not
+  // empty.
+  repeated cosmos.base.v1beta1.Coin amount = 2 [
+    (gogoproto.nullable) = false,
+    (gogoproto.castrepeated) = "github.com/cosmos/cosmos-sdk/types.Coins"
+  ];
+}
+
+// MsgUpdateHackedAmounts changes the hacked amount of addresses that already
+// have one, as one governance proposal. It moves no coins itself, and it
+// neither adds nor removes records: an address with no record is an error.
+//
+// All or nothing: every entry is checked first and any failure rejects the
+// whole message. An address may appear once. The attacker is refused, as it
+// is in MsgMigrateBankBalance.
+//
+// A record that has been paid out is deleted, so it can no longer be updated.
+// That is what stops an update paying the same victim twice.
+message MsgUpdateHackedAmounts {
+  option (cosmos.msg.v1.signer) = "authority";
+  // authority is the x/gov module account.
+  string authority = 1;
+
+  // updates are the new amounts, one per address.
+  repeated HackedAmountEntry updates = 2 [(gogoproto.nullable) = false];
+}
+
+message MsgUpdateHackedAmountsResponse {}

@@ -633,6 +633,7 @@ func New(
 
 	app.ClaimKeeper = claimmodulekeeper.NewKeeper(
 		runtime.NewKVStoreService(keys[claimmoduletypes.StoreKey]),
+		authtypes.NewModuleAddress(govtypes.ModuleName).String(),
 		app.StakingKeeper,
 		app.DistrKeeper,
 		app.MultiStakingKeeper,
