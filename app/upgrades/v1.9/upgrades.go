@@ -39,28 +39,18 @@ func CreateUpgradeHandler(
 
 		// Set CosmWasm params after RunMigrations, whose x/wasm InitGenesis
 		// writes the default params.
-		if err := SetCosmWasmParams(ctx, wasmkeeper); err != nil {
-			return vm, err
+		uploader, err := sdk.AccAddressFromBech32(CodeUploader)
+		if err != nil {
+			return vm, errorsmod.Wrapf(err, "invalid CosmWasm code uploader")
+		}
+		wasmParams := wasmtypes.Params{
+			CodeUploadAccess:             wasmtypes.AccessTypeAnyOfAddresses.With(uploader),
+			InstantiateDefaultPermission: wasmtypes.AccessTypeAnyOfAddresses,
+		}
+		if err := wasmkeeper.SetParams(ctx, wasmParams); err != nil {
+			return vm, errorsmod.Wrapf(err, "unable to set CosmWasm params")
 		}
 
 		return vm, nil
 	}
-}
-
-// SetCosmWasmParams restricts code upload and instantiation to CodeUploader.
-// It overwrites whatever params are set, so run it only when x/wasm is
-// installed by this upgrade, after RunMigrations.
-func SetCosmWasmParams(ctx context.Context, wasmkeeper wasmkeeper.Keeper) error {
-	uploader, err := sdk.AccAddressFromBech32(CodeUploader)
-	if err != nil {
-		return errorsmod.Wrapf(err, "invalid CosmWasm code uploader")
-	}
-	wasmParams := wasmtypes.Params{
-		CodeUploadAccess:             wasmtypes.AccessTypeAnyOfAddresses.With(uploader),
-		InstantiateDefaultPermission: wasmtypes.AccessTypeAnyOfAddresses,
-	}
-	if err := wasmkeeper.SetParams(ctx, wasmParams); err != nil {
-		return errorsmod.Wrapf(err, "unable to set CosmWasm params")
-	}
-	return nil
 }
