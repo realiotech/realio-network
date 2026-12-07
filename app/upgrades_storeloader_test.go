@@ -15,12 +15,16 @@ import (
 	storetypes "cosmossdk.io/store/types"
 	upgradetypes "cosmossdk.io/x/upgrade/types"
 
+	wasmtypes "github.com/CosmWasm/wasmd/x/wasm/types"
 	"github.com/cosmos/cosmos-sdk/baseapp"
 	simtestutil "github.com/cosmos/cosmos-sdk/testutil/sims"
 	evmtypes "github.com/cosmos/evm/x/vm/types"
+	ibcwasmtypes "github.com/cosmos/ibc-go/modules/light-clients/08-wasm/v10/types"
 	"github.com/realiotech/realio-network/app/migrations"
 	v6 "github.com/realiotech/realio-network/app/upgrades/v1.6"
+	v191 "github.com/realiotech/realio-network/app/upgrades/v1.9.1"
 	blacklisttypes "github.com/realiotech/realio-network/x/blacklist/types"
+	claimtypes "github.com/realiotech/realio-network/x/claim/types"
 )
 
 // Exercise the actual registration path with skip heights that previously
@@ -137,4 +141,63 @@ func TestNewStoreLoaderAddsNewStore(t *testing.T) {
 	laterApp.MountStores(storetypes.NewKVStoreKey(oldStoreKey), storetypes.NewKVStoreKey(newStoreKey))
 	require.NoError(t, laterApp.LoadLatestVersion())
 	require.Equal(t, upgradeHeight, laterApp.LastBlockHeight())
+}
+
+// TestV191StoreUpgradesPerChain loads a real multistore across the v1.9.1
+// upgrade height with the store list each chain gets. A store named in the
+// list that already exists must fail to load, which is why the list differs
+// per chain: testnet already has x/wasm and 08-wasm from v1.9.0.
+func TestV191StoreUpgradesPerChain(t *testing.T) {
+	const upgradeHeight = int64(5)
+	const testnet, mainnet = "realionetwork_3300-6", "realionetwork_3301-1"
+
+	testCases := []struct {
+		name string
+		// existing are the stores the chain has before v1.9.1.
+		existing []string
+		// listFor is the chain whose store list this binary applies.
+		listFor string
+		wantErr bool
+	}{
+		{"mainnet takes its list", []string{"foo"}, mainnet, false},
+		{"testnet takes its list", []string{"foo", wasmtypes.StoreKey, ibcwasmtypes.StoreKey}, testnet, false},
+		{"testnet with mainnet's list", []string{"foo", wasmtypes.StoreKey, ibcwasmtypes.StoreKey}, mainnet, true},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			db := dbm.NewMemDB()
+			logger := log.NewTestLogger(t)
+			pruneOpt := baseapp.SetPruning(pruningtypes.NewPruningOptions(pruningtypes.PruningNothing))
+
+			oldApp := baseapp.NewBaseApp(t.Name(), logger, db, nil, pruneOpt)
+			for _, name := range tc.existing {
+				oldApp.MountStores(storetypes.NewKVStoreKey(name))
+			}
+			require.NoError(t, oldApp.LoadLatestVersion())
+			for i := int64(1); i < upgradeHeight; i++ {
+				_, err := oldApp.FinalizeBlock(&abci.RequestFinalizeBlock{Height: i})
+				require.NoError(t, err)
+				_, err = oldApp.Commit()
+				require.NoError(t, err)
+			}
+
+			// The new binary mounts every store this upgrade needs.
+			candidates := []heightStoreUpgrade{{height: upgradeHeight, upgrades: v191.StoreUpgradesFor(tc.listFor)}}
+			newApp := baseapp.NewBaseApp(t.Name(), logger, db, nil, pruneOpt, baseapp.SetStoreLoader(newStoreLoader(candidates)))
+			mounted := map[string]bool{}
+			for _, name := range append(append([]string{}, tc.existing...), wasmtypes.StoreKey, ibcwasmtypes.StoreKey, claimtypes.StoreKey) {
+				if !mounted[name] {
+					mounted[name] = true
+					newApp.MountStores(storetypes.NewKVStoreKey(name))
+				}
+			}
+			if tc.wantErr {
+				require.ErrorContains(t, newApp.LoadLatestVersion(), "initial version set to")
+				return
+			}
+			require.NoError(t, newApp.LoadLatestVersion())
+			require.Equal(t, upgradeHeight-1, newApp.LastBlockHeight())
+		})
+	}
 }
