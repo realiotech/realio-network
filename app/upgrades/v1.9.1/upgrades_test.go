@@ -8,16 +8,20 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"cosmossdk.io/math"
 	"cosmossdk.io/store/prefix"
 	upgradetypes "cosmossdk.io/x/upgrade/types"
+	wasmkeeper "github.com/CosmWasm/wasmd/x/wasm/keeper"
 	wasmtypes "github.com/CosmWasm/wasmd/x/wasm/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	sdkerrors "github.com/cosmos/cosmos-sdk/types/errors"
+	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
+	govtypes "github.com/cosmos/cosmos-sdk/x/gov/types"
 	"github.com/cosmos/evm/x/erc20"
 	erc20types "github.com/cosmos/evm/x/erc20/types"
 	ibcwasmtypes "github.com/cosmos/ibc-go/modules/light-clients/08-wasm/v10/types"
 
 	"github.com/realiotech/realio-network/app"
-	v9 "github.com/realiotech/realio-network/app/upgrades/v1.9"
 	v191 "github.com/realiotech/realio-network/app/upgrades/v1.9.1"
 	"github.com/realiotech/realio-network/testutil"
 	claimtypes "github.com/realiotech/realio-network/x/claim/types"
@@ -66,10 +70,10 @@ func apply(t *testing.T, realioApp *app.RealioNetwork, ctx sdk.Context) (sdk.Con
 	return ctx, realioApp.UpgradeKeeper.ApplyUpgrade(ctx, plan)
 }
 
-// upgrade runs v1.9.1 on the chain exported in fixture; see setup.
-func upgrade(t *testing.T, fixture, chainIDOverride string, notInstalled []string) (*app.RealioNetwork, sdk.Context, error) {
+// upgrade runs v1.9.1 on the mainnet fixture; see setup.
+func upgrade(t *testing.T, chainIDOverride string, notInstalled []string) (*app.RealioNetwork, sdk.Context, error) {
 	t.Helper()
-	realioApp, ctx := setup(t, fixture, chainIDOverride, notInstalled)
+	realioApp, ctx := setup(t, mainnetFixture, chainIDOverride, notInstalled)
 	ctx, err := apply(t, realioApp, ctx)
 	return realioApp, ctx, err
 }
@@ -80,6 +84,13 @@ func withClaimConfig(t *testing.T, target *v191.ClaimConfig, cfg v191.ClaimConfi
 	saved := *target
 	*target = cfg
 	t.Cleanup(func() { *target = saved })
+}
+
+// closedWasmParams is what both chains must end with: nobody uploads or
+// instantiates, so contracts come in only through governance.
+var closedWasmParams = wasmtypes.Params{
+	CodeUploadAccess:             wasmtypes.AllowNobody,
+	InstantiateDefaultPermission: wasmtypes.AccessTypeNobody,
 }
 
 // TestV191OnMainnet is the single step from v1.8.0: x/wasm and x/claim are
@@ -93,15 +104,13 @@ func TestV191OnMainnet(t *testing.T) {
 	})
 
 	// Before the upgrade none of these modules is in the version map.
-	realioApp, ctx, err := upgrade(t, mainnetFixture, "", []string{
+	realioApp, ctx, err := upgrade(t, "", []string{
 		erc20types.ModuleName, wasmtypes.ModuleName, ibcwasmtypes.ModuleName, "claim",
 	})
 	require.NoError(t, err)
 
-	// x/wasm was set up.
-	uploader := sdk.MustAccAddressFromBech32(v9.CodeUploader)
-	params := realioApp.WasmKeeper.GetParams(ctx)
-	require.Equal(t, wasmtypes.AccessTypeAnyOfAddresses.With(uploader), params.CodeUploadAccess)
+	// x/wasm was set up, closed to everyone but governance.
+	require.Equal(t, closedWasmParams, realioApp.WasmKeeper.GetParams(ctx))
 
 	// x/claim has the admin, the attacker, and one hacked amount per row of
 	// the incident's figures.
@@ -137,8 +146,8 @@ func TestV191OnMainnet(t *testing.T) {
 	require.Equal(t, erc20.AppModuleBasic{}.ConsensusVersion(), vm[erc20types.ModuleName])
 }
 
-// TestV191OnTestnet is the step from v1.9.0: x/wasm is already there with
-// its own params, which the upgrade must leave alone, and only x/claim is new.
+// TestV191OnTestnet is the step from v1.9.0: x/wasm is already there, with an
+// uploader allowed, and the upgrade closes it. x/claim is the new module.
 func TestV191OnTestnet(t *testing.T) {
 	admin, attacker := testutil.GenAddress().String(), testutil.GenAddress().String()
 	victimA, victimB := testutil.GenAddress().String(), testutil.GenAddress().String()
@@ -154,12 +163,13 @@ func TestV191OnTestnet(t *testing.T) {
 	// selects the testnet configuration and store list.
 	realioApp, ctx := setup(t, mainnetFixture, "realionetwork_3300-6", nil)
 
-	// The params testnet runs with after v1.9.0.
-	testnetParams := wasmtypes.Params{
-		CodeUploadAccess:             wasmtypes.AllowNobody,
-		InstantiateDefaultPermission: wasmtypes.AccessTypeNobody,
-	}
-	require.NoError(t, realioApp.WasmKeeper.SetParams(ctx, testnetParams))
+	// The params testnet runs with after v1.9.0, read from the live chain:
+	// one uploader allowed, and instantiation open to listed addresses.
+	uploader := sdk.MustAccAddressFromBech32("realio10y2gan5zaxvl94gtw3fhrghasvsr3kzq5ah35a")
+	require.NoError(t, realioApp.WasmKeeper.SetParams(ctx, wasmtypes.Params{
+		CodeUploadAccess:             wasmtypes.AccessTypeAnyOfAddresses.With(uploader),
+		InstantiateDefaultPermission: wasmtypes.AccessTypeAnyOfAddresses,
+	}))
 
 	versionMap := prefix.NewStore(ctx.KVStore(realioApp.GetKey(upgradetypes.StoreKey)), []byte{upgradetypes.VersionMapByte})
 	versionMap.Delete([]byte("claim"))
@@ -167,7 +177,7 @@ func TestV191OnTestnet(t *testing.T) {
 	ctx, err := apply(t, realioApp, ctx)
 	require.NoError(t, err)
 
-	require.Equal(t, testnetParams, realioApp.WasmKeeper.GetParams(ctx), "wasm params are left as they were")
+	require.Equal(t, closedWasmParams, realioApp.WasmKeeper.GetParams(ctx), "the uploader is shut out")
 
 	gotAdmin, ok := realioApp.ClaimKeeper.GetAdmin(ctx)
 	require.True(t, ok)
@@ -185,12 +195,40 @@ func TestV191OnTestnet(t *testing.T) {
 	require.Equal(t, sdk.NewCoins(sdk.NewInt64Coin(v191.HackedDenom, 2500)), got[victimB])
 }
 
+// TestV191WithTheTestnetConfiguration runs the upgrade with the testnet
+// configuration exactly as shipped, nothing swapped in: it is complete, passes
+// validation, and records the ten victims of the testnet scenario.
+func TestV191WithTheTestnetConfiguration(t *testing.T) {
+	realioApp, ctx := setup(t, mainnetFixture, "realionetwork_3300-6", nil)
+	versionMap := prefix.NewStore(ctx.KVStore(realioApp.GetKey(upgradetypes.StoreKey)), []byte{upgradetypes.VersionMapByte})
+	versionMap.Delete([]byte("claim"))
+
+	ctx, err := apply(t, realioApp, ctx)
+	require.NoError(t, err)
+
+	admin, ok := realioApp.ClaimKeeper.GetAdmin(ctx)
+	require.True(t, ok)
+	require.Equal(t, v191.TestnetClaim.Admin, admin.String())
+	attacker, ok := realioApp.ClaimKeeper.GetAttacker(ctx)
+	require.True(t, ok)
+	require.Equal(t, v191.TestnetClaim.Attacker, attacker.String())
+
+	hacked, err := realioApp.ClaimKeeper.GetAllHackedAmounts(ctx)
+	require.NoError(t, err)
+	require.Len(t, hacked, 10)
+	total := sdk.NewCoins()
+	for _, h := range hacked {
+		total = total.Add(h.Amount...)
+	}
+	require.Equal(t, sdk.NewCoins(sdk.NewCoin(v191.HackedDenom, math.NewInt(55).MulRaw(1e18))), total)
+}
+
 // A chain with no claim admin configured halts the upgrade, before it
 // changes anything.
 func TestV191HaltsWithoutAClaimAdmin(t *testing.T) {
 	withClaimConfig(t, &v191.MainnetClaim, v191.ClaimConfig{})
 
-	_, _, err := upgrade(t, mainnetFixture, "", []string{"claim"})
+	_, _, err := upgrade(t, "", []string{"claim"})
 	require.ErrorContains(t, err, "no admin configured")
 }
 
@@ -200,7 +238,7 @@ func TestV191HaltsOnAnUnknownChain(t *testing.T) {
 	withClaimConfig(t, &v191.MainnetClaim, v191.ClaimConfig{Admin: testutil.GenAddress().String()})
 	withClaimConfig(t, &v191.TestnetClaim, v191.ClaimConfig{Admin: testutil.GenAddress().String()})
 
-	_, _, err := upgrade(t, mainnetFixture, "local-1", []string{"claim"})
+	_, _, err := upgrade(t, "local-1", []string{"claim"})
 	require.ErrorContains(t, err, `no configuration for chain "local-1"`)
 }
 
@@ -223,4 +261,31 @@ func TestClaimConfigForChain(t *testing.T) {
 
 	_, err = v191.ClaimConfigFor("local-1")
 	require.Error(t, err)
+}
+
+// Closing x/wasm must not lock governance out: a proposal's MsgStoreCode is
+// still let through, where the same message from anyone else is refused.
+func TestWasmClosedToEveryoneButGov(t *testing.T) {
+	withClaimConfig(t, &v191.MainnetClaim, v191.ClaimConfig{
+		Admin:      testutil.GenAddress().String(),
+		Attacker:   v191.MainnetClaim.Attacker,
+		InflowsCSV: v191.MainnetClaim.InflowsCSV,
+	})
+	realioApp, ctx, err := upgrade(t, "", []string{
+		erc20types.ModuleName, wasmtypes.ModuleName, ibcwasmtypes.ModuleName, "claim",
+	})
+	require.NoError(t, err)
+
+	srv := wasmkeeper.NewMsgServerImpl(&realioApp.WasmKeeper)
+	notWasm := []byte("not a wasm file")
+
+	// A former uploader, or anyone: refused before the code is even read.
+	_, err = srv.StoreCode(ctx, &wasmtypes.MsgStoreCode{Sender: testutil.GenAddress().String(), WASMByteCode: notWasm})
+	require.ErrorIs(t, err, sdkerrors.ErrUnauthorized)
+
+	// Governance gets past the permission: the failure is the bytes, not the sender.
+	gov := authtypes.NewModuleAddress(govtypes.ModuleName).String()
+	_, err = srv.StoreCode(ctx, &wasmtypes.MsgStoreCode{Sender: gov, WASMByteCode: notWasm})
+	require.Error(t, err)
+	require.NotErrorIs(t, err, sdkerrors.ErrUnauthorized)
 }

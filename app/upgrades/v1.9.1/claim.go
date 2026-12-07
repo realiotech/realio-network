@@ -59,10 +59,12 @@ var MainnetClaim = ClaimConfig{
 	InflowsCSV: mainnetInflowsCSV,
 }
 
-// TestnetClaim is the testnet configuration. Admin is not set yet: fill in
-// the real address before this upgrade is proposed. Set Attacker as well once
-// testnet-hacked-amounts.csv has rows.
-var TestnetClaim = ClaimConfig{InflowsCSV: testnetInflowsCSV}
+// TestnetClaim is the testnet configuration. Admin is 0xeDa3c930...6dd9.
+var TestnetClaim = ClaimConfig{
+	Admin:      "realio1ak3ujvzgus5n3h6hqxdqqxkszehqjmwere5t3l",
+	Attacker:   "realio1f6qratq5hp0xgt5y2ams5naej28sktshhlegnn",
+	InflowsCSV: testnetInflowsCSV,
+}
 
 // ClaimConfigFor returns the configuration for chainID: each chain gets only
 // its own, so mainnet's figures can never land on the testnet or the other

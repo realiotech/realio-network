@@ -30,9 +30,11 @@ leaked addr ──freeze──> x/blacklist
 
 ## Messages
 
-Every message is gated on the module's configured admin. There is no
-governance route, no self-service route, and no message that changes who the
-admin is — a compromised key can never link itself anywhere or claim anything.
+Every recovery message is gated on the module's configured admin. There is no
+self-service route and no message that changes who the admin is — a
+compromised key can never link itself anywhere or claim anything. The one
+thing governance controls is the amounts in the hacked list, through
+`MsgUpdateHackedAmounts`.
 
 | Message | Does |
 | --- | --- |
@@ -41,6 +43,7 @@ admin is — a compromised key can never link itself anywhere or claim anything.
 | `MsgClaimDelegations` | Re-key active delegations. See [Delegation claim](#delegation-claim). |
 | `MsgMigrateBankBalance` | Sweep own bank coins, plus the hacked amount recorded on chain, paid by the attacker. No amount input. See [Bank claim](#bank-claim). |
 | `MsgClaimTokens` | Drain ERC-20 balances. See [ERC-20 claim](#erc-20-claim). |
+| `MsgUpdateHackedAmounts` | **Governance only.** Change the hacked amount of addresses that already have one. See [Correcting the hacked amounts](#correcting-the-hacked-amounts). |
 
 ### Why linking and claiming are separate
 
@@ -76,6 +79,44 @@ the same `new_address`: one `MsgLinkAddress` per old address, or a single
 
 > **No tx CLI.** `GetTxCmd()` returns `nil` — these messages are submitted as
 > generated/signed transactions, not through `realio-networkd tx claim ...`.
+> `MsgUpdateHackedAmounts` goes in a governance proposal.
+
+### Correcting the hacked amounts
+
+The upgrade records one hacked amount per victim from a CSV. If a figure is
+wrong, a governance proposal changes it to a new number without another
+upgrade. The signer is the x/gov module account
+(`realio10d07y265gmmuvt4z0w9aw880jnsr700jnhh02f`); the admin cannot send it.
+
+`MsgUpdateHackedAmounts` carries `updates`: a list of `{old_address, amount}`.
+Each `amount` **replaces** that address's recorded amount in every denom, and
+must be valid and not empty. It only updates: it adds no address and removes
+none, so an address with no record is an error.
+
+All or nothing: any invalid entry rejects the whole message. An address may
+appear once, and the attacker is refused. The message moves no coins; it only
+changes what the next `MsgMigrateBankBalance` pays.
+
+A paid record is deleted, so it can no longer be updated. That is what stops
+an update paying the same victim twice.
+
+```json
+{
+  "messages": [{
+    "@type": "/realionetwork.claim.v1.MsgUpdateHackedAmounts",
+    "authority": "realio10d07y265gmmuvt4z0w9aw880jnsr700jnhh02f",
+    "updates": [
+      {"old_address": "realio1...", "amount": [{"denom": "ario", "amount": "1500000000000000000"}]}
+    ]
+  }],
+  "metadata": "",
+  "deposit": "10000000000000000000000ario",
+  "title": "Correct hacked amounts",
+  "summary": "What changes and why."
+}
+```
+
+Submit it with `realio-networkd tx gov submit-proposal proposal.json`.
 
 ## Queries
 
@@ -130,7 +171,7 @@ is a byte comparison — immune to prefix/casing quirks.
 | `Admin` | `collections.Item[sdk.AccAddress]` | The sole address allowed to submit anything. Set at genesis or by an upgrade handler (`SetAdmin`); no message changes it. Empty means "not configured". |
 | `Attacker` | `collections.Item[sdk.AccAddress]` | The account payouts are drawn from. State, not a message field, so no admin slip can aim a payout at a victim. No message changes it. |
 | `AddressLinks` | `collections.Map[sdk.AccAddress, sdk.AccAddress]` | old → new. Several old addresses may share one new address; an old address links only once. |
-| `HackedAmounts` | `collections.Map[(sdk.AccAddress, denom), math.Int]` | What the attacker took from each victim and has not yet repaid, keyed by old address and denom. Set at genesis or by an upgrade handler (`SetHackedAmount`); no message writes it. A payout deletes the entry. |
+| `HackedAmounts` | `collections.Map[(sdk.AccAddress, denom), math.Int]` | What the attacker took from each victim and has not yet repaid, keyed by old address and denom. Set at genesis, by an upgrade handler, or by a governance `MsgUpdateHackedAmounts` (`SetHackedAmount`). A payout deletes the entry. |
 
 ## Delegation claim
 
@@ -304,13 +345,15 @@ amount, a duplicate address, or the attacker itself.
 
 - The v1.9.1 upgrade (`app/upgrades/v1.9.1`) mounts the store, the first
   release to ship the module, and sets the admin, the attacker and the hacked
-  amounts. No message sets them, so that upgrade is the only source. Each
-  chain gets only its own values, chosen by chain ID: the hacked amounts come
+  amounts. Of these, only the hacked amounts can change afterwards, by
+  governance. Each chain gets only its own values, chosen by chain ID: the hacked amounts come
   from `mainnet-hacked-amounts.csv` or `testnet-hacked-amounts.csv` in
   `app/upgrades/v1.9.1`. An empty admin, or a chain ID that is neither
   mainnet nor testnet, halts the upgrade.
   Mainnet takes v1.9.1 in one step from v1.8.0 and also installs x/wasm;
-  testnet, already on v1.9.0, only gets x/claim.
+  testnet, already on v1.9.0, gets x/claim. On both chains the upgrade sets
+  the x/wasm params so that nobody may upload code or instantiate a contract:
+  every contract goes through a governance proposal.
 - The module account has no mint or burn rights and serves only as the escrow
   waypoint for `MsgMigrateBankBalance`. Adding it to `maccPerms` also puts it in
   `x/blacklist`'s and `x/asset`'s allow lists, which makes both hops legal; the
