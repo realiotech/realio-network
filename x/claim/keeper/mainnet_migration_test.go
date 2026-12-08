@@ -437,9 +437,9 @@ func (suite *KeeperTestSuite) TestMainnetRealAssetAuthorization() {
 		// The stake moved...
 		_, err := suite.app.StakingKeeper.GetDelegation(suite.ctx, newAddr, arstValidator)
 		suite.Require().NoError(err, "delegation did not reach new address %s", newAddr)
-		// ...and the Token's authorized list is untouched by that move.
-		suite.Require().False(suite.app.AssetKeeper.IsAddressAuthorizedToSend(suite.ctx, arstToken.Symbol, newAddr),
-			"x/claim authorized %s for the real %s token; that is the Token manager's call, not this module's", newAddr, arstToken.Symbol)
+		// ...and the claim authorized the new address for the real token.
+		suite.Require().True(suite.app.AssetKeeper.IsAddressAuthorizedToSend(suite.ctx, arstToken.Symbol, newAddr),
+			"%s was not authorized for the real %s token", newAddr, arstToken.Symbol)
 	}
-	suite.T().Logf("verified %d real leaked %s holders had stake migrated, each still awaiting %q authorization from the token manager", len(samples), arstDenom, arstToken.Symbol)
+	suite.T().Logf("verified %d real leaked %s holders had stake migrated and their new address authorized for %q", len(samples), arstDenom, arstToken.Symbol)
 }

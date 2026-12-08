@@ -257,8 +257,8 @@ Nothing is weakened for anyone else: only this module can spend from its module
 account, and only here, in the same transaction, for what it just escrowed.
 
 `x/asset`'s restriction clears the same way (it skips transfers touching a
-module account), so a permissioned token lands on the new address whether or
-not that address may hold it. See [x/asset authorization](#x-asset-authorization).
+module account), so a permissioned token lands on the new address, which the
+claim then authorizes for it. See [x/asset authorization](#x-asset-authorization).
 
 ## ERC-20 claim
 
@@ -282,32 +282,26 @@ Details: [docs/erc20-claim.md](docs/erc20-claim.md). Read it before changing
 
 ## x/asset authorization
 
-**A recovery does not authorize the new address for anything.** If a claimed
-denom is a permissioned `x/asset` Token, the new address ends up holding it
-and still off that Token's authorized list — so it cannot send it on. This
-applies to both `MsgMigrateBankBalance` and the multi-staking lock that comes
-across with `MsgClaimDelegations`.
+Leaked RST and LMX holders were de-authorized by the hard fork after the hack.
+**A claim authorizes the new address** for the permissioned `x/asset` tokens
+it brings across, so the holder can move them straight away:
 
-That is deliberate. The authorized list answers to the **Token's manager**:
-`x/asset`'s `MsgAuthorizeAddress` is signed by that manager, a signature
-x/claim's admin does not hold. Writing into it from here would let the claim
-admin grant a permission `x/asset` never gave them.
+- `MsgMigrateBankBalance`: every denom swept or paid to the new address.
+- `MsgClaimDelegations`: the denom of every multi-staking lock moved.
 
-So the last step of such a recovery belongs to the token manager:
+For each such denom that is an `x/asset` token (mapped to its symbol through
+bank metadata, as `x/asset`'s send restriction does) and that the new address
+is not authorized for yet, x/claim runs `x/asset`'s own `MsgAuthorizeAddress`
+as the token's manager. Denoms that are not `x/asset` tokens are skipped. The
+old address's authorization is left as it is.
 
-```
-MsgAuthorizeAddress{ manager, symbol, address: <new_address> }
-```
-
-Put it in the same transaction as the claim and the two land together.
-
-`keeper/bank_test.go` and `keeper/mainnet_migration_test.go` both pin this —
-the latter against real mainnet holders of the real permissioned `rst` token.
+`keeper/asset_authorization_test.go` and `keeper/mainnet_migration_test.go`
+pin this, the latter against real mainnet holders of the real `rst` token.
 
 ## What the module leaves alone
 
-Vesting schedules, governance votes already cast, `x/asset` authorization, and
-anything not named in a claim message. It also does not check whether
+Vesting schedules, governance votes already cast, the old address's `x/asset`
+authorization, and anything not named in a claim message. It also does not check whether
 `new_address` is itself blacklisted — that is `x/blacklist`'s job.
 
 ## Genesis

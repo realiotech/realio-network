@@ -26,11 +26,10 @@ import (
 // metadata symbol RST, x/asset token rst with a manager of its own. Neither
 // the old nor the new address is authorized, as for mainnet's leaked holders.
 //
-// The claim does not wait for authorization: the bank sweep and the stake both
-// reach the new address, and unbonding that stake pays the new address too.
-// What authorization gates is the new address passing RST on, and that starts
-// working the moment the token manager authorizes it.
-func (suite *KeeperTestSuite) TestRecoveredRSTIsUsableOnceTheManagerAuthorizes() {
+// The bank sweep and the stake both reach the new address, and the claim
+// authorizes it for RST, so it can pass RST on straight away and unbonding
+// the stake pays it too. No step from the token manager is needed.
+func (suite *KeeperTestSuite) TestRecoveredRSTIsUsableRightAfterTheClaim() {
 	const denom, symbol = "arst", "rst"
 	manager := testutil.GenAddress()
 	suite.app.BankKeeper.SetDenomMetaData(suite.ctx, banktypes.Metadata{
@@ -85,14 +84,19 @@ func (suite *KeeperTestSuite) TestRecoveredRSTIsUsableOnceTheManagerAuthorizes()
 		multistakingtypes.MultiStakingLockID(oldAddr.String(), rstValidator.String()))
 	suite.Require().False(found)
 
-	// Before authorization the new address cannot pass RST on, not even to
-	// an authorized holder.
+	// The claim authorized the new address, and only it: the old address is
+	// left as it was.
+	suite.Require().True(suite.app.AssetKeeper.IsAddressAuthorizedToSend(suite.ctx, symbol, newAddr))
+	suite.Require().False(suite.app.AssetKeeper.IsAddressAuthorizedToSend(suite.ctx, symbol, oldAddr))
+
+	// So it passes RST on to an authorized holder right away; an
+	// unauthorized one is still refused, as for anyone.
 	recipient := testutil.GenAddress()
 	authorize(suite.ctx, recipient)
-	suite.Require().ErrorIs(suite.app.BankKeeper.SendCoins(suite.ctx, newAddr, recipient, rst(math.NewInt(1))), assettypes.ErrNotAuthorized)
+	suite.Require().NoError(suite.app.BankKeeper.SendCoins(suite.ctx, newAddr, recipient, rst(math.NewInt(100))))
+	suite.Require().ErrorIs(suite.app.BankKeeper.SendCoins(suite.ctx, newAddr, testutil.GenAddress(), rst(math.NewInt(1))), assettypes.ErrNotAuthorized)
 
-	// Unbonding the recovered stake needs no authorization: the RST comes
-	// back from a module account.
+	// Unbonding the recovered stake pays the new address.
 	_, err = staking.Undelegate(suite.ctx, &stakingtypes.MsgUndelegate{
 		DelegatorAddress: newAddr.String(), ValidatorAddress: rstValidator.String(), Amount: sdk.NewCoin(denom, staked),
 	})
@@ -105,12 +109,5 @@ func (suite *KeeperTestSuite) TestRecoveredRSTIsUsableOnceTheManagerAuthorizes()
 		WithBlockGasMeter(storetypes.NewInfiniteGasMeter())
 	_, err = suite.app.EndBlocker(ctx)
 	suite.Require().NoError(err)
-	suite.Require().Equal(held.Add(staked), balance(ctx, newAddr), "the unbonded RST came back to the new address")
-
-	// Once the manager authorizes the new address, it sends to authorized
-	// holders; unauthorized ones are still refused, as for anyone.
-	authorize(ctx, newAddr)
-	suite.Require().NoError(suite.app.BankKeeper.SendCoins(ctx, newAddr, recipient, rst(math.NewInt(100))))
-	suite.Require().Equal(math.NewInt(100), balance(ctx, recipient))
-	suite.Require().ErrorIs(suite.app.BankKeeper.SendCoins(ctx, newAddr, testutil.GenAddress(), rst(math.NewInt(1))), assettypes.ErrNotAuthorized)
+	suite.Require().Equal(held.Add(staked).SubRaw(100), balance(ctx, newAddr), "the unbonded RST came back to the new address")
 }

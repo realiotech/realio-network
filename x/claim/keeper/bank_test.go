@@ -378,12 +378,10 @@ func (suite *KeeperTestSuite) TestBankClaimsSurviveBlacklisting() {
 	suite.Require().Equal(math.NewInt(4_000), suite.balance(newAddr))
 }
 
-// TestBankClaimsLeaveAssetAuthorizationAlone: the module-account hop skips
-// x/asset's restriction, so a permissioned token lands on the new address
-// whether or not that address may hold it -- and this module does not put
-// it on the authorized list. Only the Token's manager can, with
-// MsgAuthorizeAddress.
-func (suite *KeeperTestSuite) TestBankClaimsLeaveAssetAuthorizationAlone() {
+// TestBankClaimAuthorizesTheNewAddress: a permissioned x/asset token lands
+// on the new address through the module-account hop, and the claim puts the
+// new address on the token's authorized list so it can move it on.
+func (suite *KeeperTestSuite) TestBankClaimAuthorizesTheNewAddress() {
 	oldAddr, newAddr := testutil.GenAddress(), testutil.GenAddress()
 	suite.fund(oldAddr, math.NewInt(1_000))
 	suite.link(oldAddr, newAddr)
@@ -397,13 +395,8 @@ func (suite *KeeperTestSuite) TestBankClaimsLeaveAssetAuthorizationAlone() {
 	})
 	suite.Require().NoError(err)
 
-	// The coins arrived...
 	suite.Require().Equal(math.NewInt(1_000), suite.balance(newAddr))
-	// ...and the new address still cannot send them on.
-	suite.Require().False(suite.app.AssetKeeper.IsAddressAuthorizedToSend(suite.ctx, multiStakingCoinDenom, newAddr))
-	suite.Require().Error(suite.app.BankKeeper.SendCoins(
-		suite.ctx, newAddr, testutil.GenAddress(), coins(1),
-	))
+	suite.Require().True(suite.app.AssetKeeper.IsAddressAuthorizedToSend(suite.ctx, multiStakingCoinDenom, newAddr))
 }
 
 // TestBundledBankClaimsForADrainedAddress is the case that decides whether

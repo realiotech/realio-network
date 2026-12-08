@@ -18,6 +18,8 @@ import (
 
 	multistakingkeeper "github.com/realio-tech/multi-staking-module/x/multi-staking/keeper"
 
+	assetkeeper "github.com/realiotech/realio-network/x/asset/keeper"
+
 	"github.com/realiotech/realio-network/x/claim/types"
 )
 
@@ -82,6 +84,10 @@ type Keeper struct {
 	// blacklistKeeper decides which addresses may be linked: only those on
 	// x/blacklist, the leaked ones.
 	blacklistKeeper types.BlacklistKeeper
+
+	// assetKeeper authorizes a new address for the x/asset tokens a claim
+	// brings it (see asset.go).
+	assetKeeper assetkeeper.Keeper
 }
 
 func NewKeeper(
@@ -95,6 +101,7 @@ func NewKeeper(
 	erc20Keeper erc20keeper.Keeper,
 	accountKeeper types.AccountKeeper,
 	blacklistKeeper types.BlacklistKeeper,
+	assetKeeper assetkeeper.Keeper,
 ) Keeper {
 	sb := collections.NewSchemaBuilder(storeService)
 	k := Keeper{
@@ -112,6 +119,7 @@ func NewKeeper(
 		erc20Keeper:        erc20Keeper,
 		accountKeeper:      accountKeeper,
 		blacklistKeeper:    blacklistKeeper,
+		assetKeeper:        assetKeeper,
 	}
 
 	schema, err := sb.Build()

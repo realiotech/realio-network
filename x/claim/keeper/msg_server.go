@@ -71,8 +71,15 @@ func (ms msgServer) ClaimDelegations(ctx context.Context, msg *types.MsgClaimDel
 		return nil, err
 	}
 
+	validators, err := ms.delegatedValidators(ctx, oldAddr)
+	if err != nil {
+		return nil, err
+	}
 	if err := ms.MigrateDelegations(ctx, oldAddr, newAddr); err != nil {
 		return nil, errorsmod.Wrap(err, "migrating delegations")
+	}
+	if err := ms.authorizeAssets(ctx, newAddr, ms.lockDenoms(ctx, newAddr, validators)); err != nil {
+		return nil, err
 	}
 
 	return &types.MsgClaimDelegationsResponse{NewAddress: newAddr.String()}, nil
@@ -112,6 +119,9 @@ func (ms msgServer) MigrateBankBalance(ctx context.Context, msg *types.MsgMigrat
 
 	claimed, err := ms.Keeper.ClaimFromAttacker(ctx, oldAddr, newAddr)
 	if err != nil {
+		return nil, err
+	}
+	if err := ms.authorizeAssets(ctx, newAddr, swept.Add(claimed...).Denoms()); err != nil {
 		return nil, err
 	}
 

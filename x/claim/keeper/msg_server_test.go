@@ -621,18 +621,10 @@ func (suite *KeeperTestSuite) TestLinkAddressesRefusesAnAddressNotBlacklisted() 
 	suite.Require().False(suite.app.ClaimKeeper.IsLinked(suite.ctx, notLeaked))
 }
 
-// TestClaimDelegationsLeavesAssetAuthorizationAlone pins where this module
-// stops. If the migrated stake's denom is a permissioned x/asset Token, the
-// new address arrives holding it and still not on the Token's authorized
-// list -- so it cannot move it until that Token's manager says so.
-//
-// Not an oversight. The authorized list answers to the Token's manager, and
-// x/asset's MsgAuthorizeAddress is signed by that manager; the claim admin
-// does not hold that signature and should not be able to forge it by
-// writing into another module's permission state. The recovery is finished
-// off by the manager submitting MsgAuthorizeAddress -- in the same
-// transaction, if the two want it to land together.
-func (suite *KeeperTestSuite) TestClaimDelegationsLeavesAssetAuthorizationAlone() {
+// TestClaimDelegationsAuthorizesTheNewAddress: if the migrated stake's denom
+// is a permissioned x/asset token, the claim puts the new address on the
+// token's authorized list, so the stake is usable once unbonded.
+func (suite *KeeperTestSuite) TestClaimDelegationsAuthorizesTheNewAddress() {
 	oldAddr := testutil.GenAddress()
 	newAddr := testutil.GenAddress()
 
@@ -661,7 +653,7 @@ func (suite *KeeperTestSuite) TestClaimDelegationsLeavesAssetAuthorizationAlone(
 	suite.Require().True(newDel.Shares.IsPositive())
 
 	// ...and x/asset's permission state was not touched on the way.
-	suite.Require().False(suite.app.AssetKeeper.IsAddressAuthorizedToSend(suite.ctx, multiStakingCoinDenom, newAddr))
+	suite.Require().True(suite.app.AssetKeeper.IsAddressAuthorizedToSend(suite.ctx, multiStakingCoinDenom, newAddr))
 }
 
 func (suite *KeeperTestSuite) TestLinkAddressDoesNotMigrateDelegations() {
