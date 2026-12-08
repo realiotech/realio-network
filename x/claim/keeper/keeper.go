@@ -78,6 +78,10 @@ type Keeper struct {
 	evmKeeper     *evmkeeper.Keeper
 	erc20Keeper   erc20keeper.Keeper
 	accountKeeper types.AccountKeeper
+
+	// blacklistKeeper decides which addresses may be linked: only those on
+	// x/blacklist, the leaked ones.
+	blacklistKeeper types.BlacklistKeeper
 }
 
 func NewKeeper(
@@ -90,6 +94,7 @@ func NewKeeper(
 	evmKeeper *evmkeeper.Keeper,
 	erc20Keeper erc20keeper.Keeper,
 	accountKeeper types.AccountKeeper,
+	blacklistKeeper types.BlacklistKeeper,
 ) Keeper {
 	sb := collections.NewSchemaBuilder(storeService)
 	k := Keeper{
@@ -106,6 +111,7 @@ func NewKeeper(
 		evmKeeper:          evmKeeper,
 		erc20Keeper:        erc20Keeper,
 		accountKeeper:      accountKeeper,
+		blacklistKeeper:    blacklistKeeper,
 	}
 
 	schema, err := sb.Build()

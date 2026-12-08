@@ -19,6 +19,12 @@ type BankKeeper interface {
 	SendCoinsFromModuleToAccount(ctx context.Context, senderModule string, recipientAddr sdk.AccAddress, amt sdk.Coins) error
 }
 
+// BlacklistKeeper is the one thing x/claim asks x/blacklist: whether an
+// address is on the list. Only a blacklisted (leaked) address may be linked.
+type BlacklistKeeper interface {
+	IsBlacklisted(ctx context.Context, addr sdk.AccAddress) bool
+}
+
 // AccountKeeper defines the subset of x/auth the claim module needs.
 // MsgClaimTokens runs its EVM calls with the old address as the caller,
 // and reading a caller's nonce requires that address to have an auth

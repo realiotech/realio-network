@@ -69,7 +69,9 @@ address an admin names is the one being emptied, never where it empties to.
 | `old_address` must be valid bech32 | `invalid address` |
 | `old_address` must already be linked | `is not linked; submit MsgLinkAddress first` |
 
-`MsgLinkAddress` itself checks instead that `old_address` ≠ `new_address`,
+`MsgLinkAddress` itself checks instead that `old_address` is on
+`x/blacklist` (only a leaked address can be linked; any other is refused with
+`is not blacklisted`), that `old_address` ≠ `new_address`,
 that `old_address` is not already linked, and that `new_address` is not itself
 someone's `old_address` (no chains — link to the end of the chain instead).
 

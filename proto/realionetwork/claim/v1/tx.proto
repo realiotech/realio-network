@@ -46,8 +46,9 @@ message MsgLinkAddress {
   // configured admin — see x/claim/keeper.Keeper.Admin).
   string admin = 1;
 
-  // old_address is the bech32 account address whose key is known to have
-  // leaked (e.g. an x/blacklist entry) and which has completed re-KYC.
+  // old_address is the bech32 account address whose key leaked and whose
+  // holder has completed re-KYC. It must be on x/blacklist; any other
+  // address is refused.
   string old_address = 2;
 
   // new_address is the bech32 account address the holder registered during
@@ -60,8 +61,8 @@ message MsgLinkAddressResponse {}
 // LinkAddressPair is one old_address -> new_address pair within a
 // MsgLinkAddresses batch.
 message LinkAddressPair {
-  // old_address is the bech32 account address whose key is known to have
-  // leaked and which has completed re-KYC.
+  // old_address is the bech32 account address whose key leaked and whose
+  // holder has completed re-KYC. It must be on x/blacklist.
   string old_address = 1;
 
   // new_address is the bech32 account address the holder registered during

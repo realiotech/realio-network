@@ -49,9 +49,18 @@ func (suite *KeeperTestSuite) delegateTo(delAddr sdk.AccAddress, valAddr sdk.Val
 	suite.Require().NoError(err)
 }
 
+// leak puts addrs on x/blacklist, where every address this module recovers
+// is: only a blacklisted address can be linked.
+func (suite *KeeperTestSuite) leak(addrs ...sdk.AccAddress) {
+	for _, addr := range addrs {
+		suite.Require().NoError(suite.app.BlacklistKeeper.SetBlacklisted(suite.ctx, addr))
+	}
+}
+
 func (suite *KeeperTestSuite) TestLinkAddressValidation() {
 	oldAddr := testutil.GenAddress()
 	newAddr := testutil.GenAddress()
+	notLeaked := testutil.GenAddress()
 	badAdmin := testutil.GenAddress().String()
 
 	testCases := []struct {
@@ -96,11 +105,19 @@ func (suite *KeeperTestSuite) TestLinkAddressValidation() {
 			},
 			errString: "must differ",
 		},
+		{
+			name: "invalid: old_address is not blacklisted",
+			msg: func() *types.MsgLinkAddress {
+				return &types.MsgLinkAddress{Admin: suite.admin, OldAddress: notLeaked.String(), NewAddress: newAddr.String()}
+			},
+			errString: "is not blacklisted",
+		},
 	}
 
 	for _, tc := range testCases {
 		suite.Run(tc.name, func() {
 			suite.SetupTest()
+			suite.leak(oldAddr)
 			if tc.noAdmin {
 				suite.Require().NoError(suite.app.ClaimKeeper.SetAdmin(suite.ctx, nil))
 			}
@@ -117,6 +134,7 @@ func (suite *KeeperTestSuite) TestLinkAddressAlreadyLinked() {
 	newAddr := testutil.GenAddress()
 	srv := keeper.NewMsgServerImpl(suite.app.ClaimKeeper)
 
+	suite.leak(oldAddr)
 	_, err := srv.LinkAddress(suite.ctx, &types.MsgLinkAddress{Admin: suite.admin, OldAddress: oldAddr.String(), NewAddress: newAddr.String()})
 	suite.Require().NoError(err)
 
@@ -127,6 +145,7 @@ func (suite *KeeperTestSuite) TestLinkAddressAlreadyLinked() {
 
 	// new_address can't itself be an already-claimed old_address (no chaining).
 	another := testutil.GenAddress()
+	suite.leak(another)
 	_, err = srv.LinkAddress(suite.ctx, &types.MsgLinkAddress{Admin: suite.admin, OldAddress: another.String(), NewAddress: oldAddr.String()})
 	suite.Require().ErrorContains(err, "someone else's old_address")
 }
@@ -136,6 +155,7 @@ func (suite *KeeperTestSuite) TestClaimDelegationsNoDelegations() {
 	newAddr := testutil.GenAddress()
 
 	srv := keeper.NewMsgServerImpl(suite.app.ClaimKeeper)
+	suite.leak(oldAddr)
 	_, err := srv.LinkAddress(suite.ctx, &types.MsgLinkAddress{Admin: suite.admin, OldAddress: oldAddr.String(), NewAddress: newAddr.String()})
 	suite.Require().NoError(err)
 
@@ -174,6 +194,7 @@ func (suite *KeeperTestSuite) TestClaimDelegationsMigratesDelegation() {
 	suite.Require().True(oldLockBefore.LockedCoin.Amount.Equal(amount))
 
 	srv := keeper.NewMsgServerImpl(suite.app.ClaimKeeper)
+	suite.leak(oldAddr)
 	_, err = srv.LinkAddress(suite.ctx, &types.MsgLinkAddress{
 		Admin:      suite.admin,
 		OldAddress: oldAddr.String(),
@@ -233,6 +254,7 @@ func (suite *KeeperTestSuite) TestClaimDelegationsMergesIntoExistingNewDelegatio
 	wantShares := oldDel.Shares.Add(newDelBefore.Shares)
 
 	srv := keeper.NewMsgServerImpl(suite.app.ClaimKeeper)
+	suite.leak(oldAddr)
 	_, err = srv.LinkAddress(suite.ctx, &types.MsgLinkAddress{
 		Admin:      suite.admin,
 		OldAddress: oldAddr.String(),
@@ -300,6 +322,7 @@ func (suite *KeeperTestSuite) TestClaimDelegationsFreshCarriesOverPendingReward(
 	newBalanceBefore := suite.app.BankKeeper.GetBalance(suite.ctx, newAddr, bondDenom)
 
 	srv := keeper.NewMsgServerImpl(suite.app.ClaimKeeper)
+	suite.leak(oldAddr)
 	_, err := srv.LinkAddress(suite.ctx, &types.MsgLinkAddress{
 		Admin:      suite.admin,
 		OldAddress: oldAddr.String(),
@@ -351,6 +374,7 @@ func (suite *KeeperTestSuite) TestClaimDelegationsMergeFlushesRewardToNewAddress
 	newBalanceBefore := suite.app.BankKeeper.GetBalance(suite.ctx, newAddr, bondDenom)
 
 	srv := keeper.NewMsgServerImpl(suite.app.ClaimKeeper)
+	suite.leak(oldAddr)
 	_, err := srv.LinkAddress(suite.ctx, &types.MsgLinkAddress{
 		Admin:      suite.admin,
 		OldAddress: oldAddr.String(),
@@ -406,6 +430,7 @@ func (suite *KeeperTestSuite) TestClaimDelegationsFreshPreservesExactRewardAmoun
 	suite.Require().True(wantReward.AmountOf(bondDenom).IsPositive())
 
 	srv := keeper.NewMsgServerImpl(suite.app.ClaimKeeper)
+	suite.leak(oldAddr)
 	_, err = srv.LinkAddress(suite.ctx, &types.MsgLinkAddress{
 		Admin:      suite.admin,
 		OldAddress: oldAddr.String(),
@@ -443,6 +468,7 @@ func (suite *KeeperTestSuite) TestClaimDelegationsSkipsValidatorSelfDelegation()
 	suite.Require().True(selfDelBefore.Shares.IsPositive())
 
 	srv := keeper.NewMsgServerImpl(suite.app.ClaimKeeper)
+	suite.leak(oldAddr)
 	_, err = srv.LinkAddress(suite.ctx, &types.MsgLinkAddress{
 		Admin:      suite.admin,
 		OldAddress: oldAddr.String(),
@@ -504,6 +530,7 @@ func (suite *KeeperTestSuite) TestLinkAddressesBatch() {
 	// (MigrateDelegations returns early).
 
 	srv := keeper.NewMsgServerImpl(suite.app.ClaimKeeper)
+	suite.leak(oldA, oldB)
 	_, err := srv.LinkAddresses(suite.ctx, &types.MsgLinkAddresses{
 		Admin: suite.admin,
 		Links: []*types.LinkAddressPair{
@@ -555,6 +582,7 @@ func (suite *KeeperTestSuite) TestLinkAddressesFailsAtomically() {
 
 	attemptCtx, _ := suite.ctx.CacheContext()
 	srv := keeper.NewMsgServerImpl(suite.app.ClaimKeeper)
+	suite.leak(oldA, oldB)
 	_, err := srv.LinkAddresses(attemptCtx, &types.MsgLinkAddresses{
 		Admin: suite.admin,
 		Links: []*types.LinkAddressPair{
@@ -573,6 +601,24 @@ func (suite *KeeperTestSuite) TestLinkAddressesFailsAtomically() {
 	// happens to runMsgs' branch when a message returns an error), nothing
 	// from this failed attempt is visible on suite.ctx.
 	suite.Require().False(suite.app.ClaimKeeper.IsLinked(suite.ctx, oldA))
+}
+
+// A batch with one address that is not blacklisted is refused as a whole.
+func (suite *KeeperTestSuite) TestLinkAddressesRefusesAnAddressNotBlacklisted() {
+	leaked, notLeaked := testutil.GenAddress(), testutil.GenAddress()
+	suite.leak(leaked)
+
+	attemptCtx, _ := suite.ctx.CacheContext()
+	_, err := keeper.NewMsgServerImpl(suite.app.ClaimKeeper).LinkAddresses(attemptCtx, &types.MsgLinkAddresses{
+		Admin: suite.admin,
+		Links: []*types.LinkAddressPair{
+			{OldAddress: leaked.String(), NewAddress: testutil.GenAddress().String()},
+			{OldAddress: notLeaked.String(), NewAddress: testutil.GenAddress().String()},
+		},
+	})
+	suite.Require().ErrorContains(err, "is not blacklisted")
+	suite.Require().False(suite.app.ClaimKeeper.IsLinked(suite.ctx, leaked))
+	suite.Require().False(suite.app.ClaimKeeper.IsLinked(suite.ctx, notLeaked))
 }
 
 // TestClaimDelegationsLeavesAssetAuthorizationAlone pins where this module
@@ -596,6 +642,7 @@ func (suite *KeeperTestSuite) TestClaimDelegationsLeavesAssetAuthorizationAlone(
 	suite.delegate(oldAddr, math.NewInt(1_000_000_000_000))
 
 	srv := keeper.NewMsgServerImpl(suite.app.ClaimKeeper)
+	suite.leak(oldAddr)
 	_, err := srv.LinkAddress(suite.ctx, &types.MsgLinkAddress{
 		Admin:      suite.admin,
 		OldAddress: oldAddr.String(),
@@ -622,6 +669,7 @@ func (suite *KeeperTestSuite) TestLinkAddressDoesNotMigrateDelegations() {
 	suite.delegate(oldAddr, math.NewInt(1_000_000_000_000))
 
 	srv := keeper.NewMsgServerImpl(suite.app.ClaimKeeper)
+	suite.leak(oldAddr)
 	_, err := srv.LinkAddress(suite.ctx, &types.MsgLinkAddress{
 		Admin:      suite.admin,
 		OldAddress: oldAddr.String(),
@@ -730,6 +778,7 @@ func (suite *KeeperTestSuite) TestClaimDelegationsLeavesOrphanedLockBehind() {
 	suite.Require().True(found, "fixture assumption broken: the lock should outlive the delegation")
 
 	srv := keeper.NewMsgServerImpl(suite.app.ClaimKeeper)
+	suite.leak(oldAddr)
 	_, err = srv.LinkAddress(suite.ctx, &types.MsgLinkAddress{
 		Admin: suite.admin, OldAddress: oldAddr.String(), NewAddress: newAddr.String(),
 	})
@@ -782,6 +831,7 @@ func (suite *KeeperTestSuite) TestTwoOldAddressesOneNewAddress() {
 
 	srv := keeper.NewMsgServerImpl(suite.app.ClaimKeeper)
 	for _, old := range []sdk.AccAddress{oldA, oldB} {
+		suite.leak(old)
 		_, err = srv.LinkAddress(suite.ctx, &types.MsgLinkAddress{
 			Admin: suite.admin, OldAddress: old.String(), NewAddress: newAddr.String(),
 		})

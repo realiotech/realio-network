@@ -233,6 +233,7 @@ func (suite *KeeperTestSuite) TestMainnetSampleMigration() {
 	for _, s := range individual {
 		newAddr := testutil.GenAddress()
 		newAddrOf[s.old.String()] = newAddr
+		suite.leak(s.old)
 		_, err := claimSrv.LinkAddress(suite.ctx, &types.MsgLinkAddress{
 			Admin:      suite.admin,
 			OldAddress: s.old.String(),
@@ -256,6 +257,7 @@ func (suite *KeeperTestSuite) TestMainnetSampleMigration() {
 			newAddr := testutil.GenAddress()
 			newAddrOf[s.old.String()] = newAddr
 			links[j] = &types.LinkAddressPair{OldAddress: s.old.String(), NewAddress: newAddr.String()}
+			suite.leak(s.old)
 		}
 
 		_, err := claimSrv.LinkAddresses(suite.ctx, &types.MsgLinkAddresses{
@@ -415,6 +417,7 @@ func (suite *KeeperTestSuite) TestMainnetRealAssetAuthorization() {
 	for _, s := range samples {
 		newAddr := testutil.GenAddress()
 		newAddrOf[s.old.String()] = newAddr
+		suite.leak(s.old)
 		_, err := claimSrv.LinkAddress(suite.ctx, &types.MsgLinkAddress{
 			Admin:      suite.admin,
 			OldAddress: s.old.String(),

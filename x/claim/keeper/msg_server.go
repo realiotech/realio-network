@@ -273,6 +273,11 @@ func (ms msgServer) recordLink(ctx context.Context, oldAddrStr, newAddrStr strin
 	if err != nil {
 		return errorsmod.Wrapf(sdkerrors.ErrInvalidAddress, "invalid old_address %q: %s", oldAddrStr, err)
 	}
+	// Only a x/blacklist address is recovered, and x/blacklist is the list of
+	// them: an address that is not on it cannot be linked, whoever asks.
+	if !ms.blacklistKeeper.IsBlacklisted(ctx, oldAddr) {
+		return errorsmod.Wrapf(sdkerrors.ErrInvalidRequest, "old_address %s is not blacklisted; only a leaked address can be linked", oldAddrStr)
+	}
 	newAddr, err := sdk.AccAddressFromBech32(newAddrStr)
 	if err != nil {
 		return errorsmod.Wrapf(sdkerrors.ErrInvalidAddress, "invalid new_address %q: %s", newAddrStr, err)
