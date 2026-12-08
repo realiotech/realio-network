@@ -10,6 +10,7 @@ import (
 
 	"cosmossdk.io/math"
 	"cosmossdk.io/store/prefix"
+	storetypes "cosmossdk.io/store/types"
 	upgradetypes "cosmossdk.io/x/upgrade/types"
 	wasmkeeper "github.com/CosmWasm/wasmd/x/wasm/keeper"
 	wasmtypes "github.com/CosmWasm/wasmd/x/wasm/types"
@@ -20,6 +21,7 @@ import (
 	"github.com/cosmos/evm/x/erc20"
 	erc20types "github.com/cosmos/evm/x/erc20/types"
 	ibcwasmtypes "github.com/cosmos/ibc-go/modules/light-clients/08-wasm/v10/types"
+	ibcerrors "github.com/cosmos/ibc-go/v10/modules/core/errors"
 
 	"github.com/realiotech/realio-network/app"
 	v191 "github.com/realiotech/realio-network/app/upgrades/v1.9.1"
@@ -174,10 +176,17 @@ func TestV191OnTestnet(t *testing.T) {
 	versionMap := prefix.NewStore(ctx.KVStore(realioApp.GetKey(upgradetypes.StoreKey)), []byte{upgradetypes.VersionMapByte})
 	versionMap.Delete([]byte("claim"))
 
+	// Testnet stored its Ethereum light client in 08-wasm by governance
+	// (proposal 16). That store is separate from x/wasm's and must come out of
+	// the upgrade exactly as it went in.
+	ctx.KVStore(realioApp.GetKey(ibcwasmtypes.StoreKey)).Set([]byte("checksum-sentinel"), []byte("685238149918ee9d"))
+	lightClient := dumpStore(ctx, realioApp.GetKey(ibcwasmtypes.StoreKey))
+
 	ctx, err := apply(t, realioApp, ctx)
 	require.NoError(t, err)
 
 	require.Equal(t, closedWasmParams, realioApp.WasmKeeper.GetParams(ctx), "the uploader is shut out")
+	require.Equal(t, lightClient, dumpStore(ctx, realioApp.GetKey(ibcwasmtypes.StoreKey)), "08-wasm's store is untouched")
 
 	gotAdmin, ok := realioApp.ClaimKeeper.GetAdmin(ctx)
 	require.True(t, ok)
@@ -263,6 +272,18 @@ func TestClaimConfigForChain(t *testing.T) {
 	require.Error(t, err)
 }
 
+// dumpStore returns every key and value of a store, for comparing it before
+// and after an upgrade.
+func dumpStore(ctx sdk.Context, key *storetypes.KVStoreKey) map[string]string {
+	out := map[string]string{}
+	iter := ctx.KVStore(key).Iterator(nil, nil)
+	defer iter.Close()
+	for ; iter.Valid(); iter.Next() {
+		out[string(iter.Key())] = string(iter.Value())
+	}
+	return out
+}
+
 // Closing x/wasm must not lock governance out: a proposal's MsgStoreCode is
 // still let through, where the same message from anyone else is refused.
 func TestWasmClosedToEveryoneButGov(t *testing.T) {
@@ -288,4 +309,13 @@ func TestWasmClosedToEveryoneButGov(t *testing.T) {
 	_, err = srv.StoreCode(ctx, &wasmtypes.MsgStoreCode{Sender: gov, WASMByteCode: notWasm})
 	require.Error(t, err)
 	require.NotErrorIs(t, err, sdkerrors.ErrUnauthorized)
+
+	// The Ethereum light client goes in through 08-wasm, which has its own
+	// keeper and VM and never reads x/wasm's params: governance still stores
+	// light clients, and nobody else does.
+	_, err = realioApp.WasmClientKeeper.StoreCode(ctx, &ibcwasmtypes.MsgStoreCode{Signer: testutil.GenAddress().String(), WasmByteCode: notWasm})
+	require.ErrorIs(t, err, ibcerrors.ErrUnauthorized)
+	_, err = realioApp.WasmClientKeeper.StoreCode(ctx, &ibcwasmtypes.MsgStoreCode{Signer: gov, WasmByteCode: notWasm})
+	require.Error(t, err)
+	require.NotErrorIs(t, err, ibcerrors.ErrUnauthorized, "past the authority check; only the bytes are wrong")
 }
