@@ -641,6 +641,7 @@ func New(
 		app.EvmKeeper,
 		app.Erc20Keeper,
 		app.AccountKeeper,
+		app.BlacklistKeeper,
 	)
 
 	// Add transfer restrictions

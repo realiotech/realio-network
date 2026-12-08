@@ -39,8 +39,9 @@ type MsgLinkAddress struct {
 	// admin is the address authorized to submit this message (the module's
 	// configured admin — see x/claim/keeper.Keeper.Admin).
 	Admin string `protobuf:"bytes,1,opt,name=admin,proto3" json:"admin,omitempty"`
-	// old_address is the bech32 account address whose key is known to have
-	// leaked (e.g. an x/blacklist entry) and which has completed re-KYC.
+	// old_address is the bech32 account address whose key leaked and whose
+	// holder has completed re-KYC. It must be on x/blacklist; any other
+	// address is refused.
 	OldAddress string `protobuf:"bytes,2,opt,name=old_address,json=oldAddress,proto3" json:"old_address,omitempty"`
 	// new_address is the bech32 account address the holder registered during
 	// re-KYC.
@@ -140,8 +141,8 @@ var xxx_messageInfo_MsgLinkAddressResponse proto.InternalMessageInfo
 // LinkAddressPair is one old_address -> new_address pair within a
 // MsgLinkAddresses batch.
 type LinkAddressPair struct {
-	// old_address is the bech32 account address whose key is known to have
-	// leaked and which has completed re-KYC.
+	// old_address is the bech32 account address whose key leaked and whose
+	// holder has completed re-KYC. It must be on x/blacklist.
 	OldAddress string `protobuf:"bytes,1,opt,name=old_address,json=oldAddress,proto3" json:"old_address,omitempty"`
 	// new_address is the bech32 account address the holder registered during
 	// re-KYC.

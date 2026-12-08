@@ -390,6 +390,7 @@ func (suite *KeeperTestSuite) TestMainnetRecoveryAcrossAllAssetKinds() {
 	srv := keeper.NewMsgServerImpl(suite.app.ClaimKeeper)
 	linkStart := time.Now()
 	for _, old := range victims {
+		suite.leak(old)
 		_, err := srv.LinkAddress(suite.ctx, &types.MsgLinkAddress{
 			Admin:      suite.admin,
 			OldAddress: old.String(),
