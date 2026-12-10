@@ -194,7 +194,9 @@ localnet-show-logstream:
 ###############################################################################
 
 PACKAGE_NAME:=github.com/realiotech/realio-network
-GOLANG_CROSS_VERSION  = v1.24.6
+# The newest goreleaser-cross image ships Go 1.26.10. go.mod asks for
+# go 1.26.11, so the image's go command downloads and builds with that.
+GOLANG_CROSS_VERSION  = v1.26.10
 WASMVM_VERSION := $(shell awk '$$1 == "github.com/CosmWasm/wasmvm/v2" {print $$2}' go.mod)
 GOPATH ?= '$(HOME)/go'
 release-dry-run:
