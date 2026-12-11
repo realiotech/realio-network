@@ -64,9 +64,11 @@ the `new_address` it pointed to. An `old_address` that is not linked is
 refused with `is not linked`. Afterwards every `Claim*` message for it is
 refused until it is linked again, to any address.
 
-It only deletes the link. Nothing a claim already moved comes back, and the
-withdraw address a delegation claim redirected stays as it is. A hacked amount
-already paid out has no record left, so linking again cannot pay it twice.
+**Unlink only makes sense before anything has been claimed** (delegations, bank
+balance, ERC-20). It only deletes the link, so once a claim has run, nothing is
+reverted. What the claim moved stays on the new address, and so does the
+withdraw address a delegation claim redirected. A hacked amount already paid
+out is not paid again.
 
 ### Shared gate
 

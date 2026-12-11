@@ -294,9 +294,9 @@ var xxx_messageInfo_MsgLinkAddressesResponse proto.InternalMessageInfo
 // MsgUnlinkAddress removes the link recorded for old_address, so it can be
 // linked again, for example after a link to the wrong new address.
 //
-// It only deletes the link. Whatever a claim already moved stays on the new
-// address. A hacked amount already paid out has no record left, so a later
-// link cannot pay it twice.
+// It only makes sense before anything has been claimed for old_address. It
+// only deletes the link, so after a claim nothing is reverted: what the claim
+// moved stays on the new address.
 type MsgUnlinkAddress struct {
 	// admin is the address authorized to submit this message.
 	Admin string `protobuf:"bytes,1,opt,name=admin,proto3" json:"admin,omitempty"`
