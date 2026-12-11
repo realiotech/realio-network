@@ -10,7 +10,8 @@ option go_package = "github.com/realiotech/realio-network/x/claim/types";
 // Msg defines the Msg service.
 //
 // Recovering a leaked address takes two steps. First the admin records
-// where it was moved to (LinkAddress, or LinkAddresses for a batch). Then,
+// where it was moved to (LinkAddress, or LinkAddresses for a batch;
+// UnlinkAddress removes a link made in error). Then,
 // once that link exists, one message per kind of asset pulls what the old
 // address holds over to the new one: ClaimDelegations for staking,
 // MigrateBankBalance for bank coins, ClaimTokens for ERC-20 balances.
@@ -30,6 +31,7 @@ service Msg {
   option (cosmos.msg.v1.service) = true;
   rpc LinkAddress(MsgLinkAddress) returns (MsgLinkAddressResponse);
   rpc LinkAddresses(MsgLinkAddresses) returns (MsgLinkAddressesResponse);
+  rpc UnlinkAddress(MsgUnlinkAddress) returns (MsgUnlinkAddressResponse);
   rpc ClaimDelegations(MsgClaimDelegations) returns (MsgClaimDelegationsResponse);
   rpc MigrateBankBalance(MsgMigrateBankBalance) returns (MsgMigrateBankBalanceResponse);
   rpc ClaimTokens(MsgClaimTokens) returns (MsgClaimTokensResponse);
@@ -85,6 +87,26 @@ message MsgLinkAddresses {
 }
 
 message MsgLinkAddressesResponse {}
+
+// MsgUnlinkAddress removes the link recorded for old_address, so it can be
+// linked again, for example after a link to the wrong new address.
+//
+// It only deletes the link. Whatever a claim already moved stays on the new
+// address. A hacked amount already paid out has no record left, so a later
+// link cannot pay it twice.
+message MsgUnlinkAddress {
+  option (cosmos.msg.v1.signer) = "admin";
+  // admin is the address authorized to submit this message.
+  string admin = 1;
+
+  // old_address is the linked address whose link to remove.
+  string old_address = 2;
+}
+
+message MsgUnlinkAddressResponse {
+  // new_address is the address the removed link pointed to.
+  string new_address = 1;
+}
 
 // MsgClaimDelegations re-keys every ACTIVE staking and multi-staking
 // delegation old_address holds over to the address it was linked to,
