@@ -60,7 +60,7 @@ transaction** still land together or not at all.
 ### Unlinking
 
 `MsgUnlinkAddress` (admin only) deletes the link of `old_address` and returns
-the `new_address` it pointed to. An `old_address` that is not linked is
+that `old_address`. An `old_address` that is not linked is
 refused with `is not linked`. Afterwards every `Claim*` message for it is
 refused until it is linked again, to any address.
 

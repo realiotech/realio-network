@@ -167,7 +167,7 @@ func (suite *KeeperTestSuite) TestUnlinkAddress() {
 
 	res, err := srv.UnlinkAddress(suite.ctx, &types.MsgUnlinkAddress{Admin: suite.admin, OldAddress: oldAddr.String()})
 	suite.Require().NoError(err)
-	suite.Require().Equal(newAddr.String(), res.NewAddress)
+	suite.Require().Equal(oldAddr.String(), res.OldAddress)
 	_, found := suite.app.ClaimKeeper.GetLink(suite.ctx, oldAddr)
 	suite.Require().False(found)
 

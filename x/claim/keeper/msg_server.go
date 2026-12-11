@@ -73,11 +73,10 @@ func (ms msgServer) UnlinkAddress(ctx context.Context, msg *types.MsgUnlinkAddre
 		return nil, errorsmod.Wrapf(sdkerrors.ErrInvalidAddress, "invalid old_address %q: %s", msg.OldAddress, err)
 	}
 
-	newAddr, err := ms.RemoveLink(ctx, oldAddr)
-	if err != nil {
+	if err := ms.RemoveLink(ctx, oldAddr); err != nil {
 		return nil, err
 	}
-	return &types.MsgUnlinkAddressResponse{NewAddress: newAddr.String()}, nil
+	return &types.MsgUnlinkAddressResponse{OldAddress: oldAddr.String()}, nil
 }
 
 // ClaimDelegations re-keys every active delegation the linked old address

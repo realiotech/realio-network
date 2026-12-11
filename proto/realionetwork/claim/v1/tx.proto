@@ -104,8 +104,8 @@ message MsgUnlinkAddress {
 }
 
 message MsgUnlinkAddressResponse {
-  // new_address is the address the removed link pointed to.
-  string new_address = 1;
+  // old_address is the address whose link was removed.
+  string old_address = 1;
 }
 
 // MsgClaimDelegations re-keys every ACTIVE staking and multi-staking

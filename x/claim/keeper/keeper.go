@@ -256,17 +256,12 @@ func (k Keeper) SetLink(ctx context.Context, oldAddr, newAddr sdk.AccAddress) er
 	return k.AddressLinks.Set(ctx, oldAddr, newAddr)
 }
 
-// RemoveLink deletes oldAddr's link and returns the new address it pointed
-// to. An unlinked oldAddr is an error.
-func (k Keeper) RemoveLink(ctx context.Context, oldAddr sdk.AccAddress) (sdk.AccAddress, error) {
-	newAddr, ok := k.GetLink(ctx, oldAddr)
-	if !ok {
-		return nil, errorsmod.Wrapf(sdkerrors.ErrInvalidRequest, "old_address %s is not linked", oldAddr)
+// RemoveLink deletes oldAddr's link. An unlinked oldAddr is an error.
+func (k Keeper) RemoveLink(ctx context.Context, oldAddr sdk.AccAddress) error {
+	if !k.IsLinked(ctx, oldAddr) {
+		return errorsmod.Wrapf(sdkerrors.ErrInvalidRequest, "old_address %s is not linked", oldAddr)
 	}
-	if err := k.AddressLinks.Remove(ctx, oldAddr); err != nil {
-		return nil, err
-	}
-	return newAddr, nil
+	return k.AddressLinks.Remove(ctx, oldAddr)
 }
 
 // GetAllLinks returns every recorded old->new address link, in ascending
