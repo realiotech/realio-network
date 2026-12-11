@@ -43,7 +43,8 @@ type Keeper struct {
 	// bytes of the new address it was linked to (same byte-comparison
 	// rationale as Admin). Many old addresses may point to the same new
 	// address (consolidating several leaked wallets into one safe one); an
-	// old address can only ever be linked once.
+	// old address has at most one link at a time, which MsgUnlinkAddress
+	// deletes.
 	AddressLinks collections.Map[sdk.AccAddress, sdk.AccAddress]
 
 	// Attacker is the address MsgMigrateBankBalance pays hacked amounts
@@ -253,6 +254,14 @@ func (k Keeper) IsLinked(ctx context.Context, old sdk.AccAddress) bool {
 // SetLink records that oldAddr has been linked to newAddr.
 func (k Keeper) SetLink(ctx context.Context, oldAddr, newAddr sdk.AccAddress) error {
 	return k.AddressLinks.Set(ctx, oldAddr, newAddr)
+}
+
+// RemoveLink deletes oldAddr's link. An unlinked oldAddr is an error.
+func (k Keeper) RemoveLink(ctx context.Context, oldAddr sdk.AccAddress) error {
+	if !k.IsLinked(ctx, oldAddr) {
+		return errorsmod.Wrapf(sdkerrors.ErrInvalidRequest, "old_address %s is not linked", oldAddr)
+	}
+	return k.AddressLinks.Remove(ctx, oldAddr)
 }
 
 // GetAllLinks returns every recorded old->new address link, in ascending

@@ -40,6 +40,7 @@ thing governance controls is the amounts in the hacked list, through
 | --- | --- |
 | `MsgLinkAddress` | Record `old_address` → `new_address`. Moves nothing. |
 | `MsgLinkAddresses` | Batch of the above under one admin check. |
+| `MsgUnlinkAddress` | Delete the link of `old_address`, so it can be linked again. Moves nothing back. See [Unlinking](#unlinking). |
 | `MsgClaimDelegations` | Re-key active delegations. See [Delegation claim](#delegation-claim). |
 | `MsgMigrateBankBalance` | Sweep own bank coins, plus the hacked amount recorded on chain, paid by the attacker. No amount input. See [Bank claim](#bank-claim). |
 | `MsgClaimTokens` | Drain ERC-20 balances. See [ERC-20 claim](#erc-20-claim). |
@@ -55,6 +56,15 @@ touching anything already recovered.
 
 Atomicity is not lost, only made opt-in: several of these messages in **one
 transaction** still land together or not at all.
+
+### Unlinking
+
+`MsgUnlinkAddress` (admin only) deletes the link of `old_address` and returns
+that `old_address`. An `old_address` that is not linked is
+refused with `is not linked`. Afterwards every `Claim*` message for it is
+refused until it is linked again, to any address.
+
+**Note:** unlink only before claiming. Nothing already claimed is reverted.
 
 ### Shared gate
 
@@ -172,7 +182,7 @@ is a byte comparison — immune to prefix/casing quirks.
 | --- | --- | --- |
 | `Admin` | `collections.Item[sdk.AccAddress]` | The sole address allowed to submit anything. Set at genesis or by an upgrade handler (`SetAdmin`); no message changes it. Empty means "not configured". |
 | `Attacker` | `collections.Item[sdk.AccAddress]` | The account payouts are drawn from. State, not a message field, so no admin slip can aim a payout at a victim. No message changes it. |
-| `AddressLinks` | `collections.Map[sdk.AccAddress, sdk.AccAddress]` | old → new. Several old addresses may share one new address; an old address links only once. |
+| `AddressLinks` | `collections.Map[sdk.AccAddress, sdk.AccAddress]` | old → new. Several old addresses may share one new address; an old address has at most one link at a time. `MsgUnlinkAddress` deletes it. |
 | `HackedAmounts` | `collections.Map[(sdk.AccAddress, denom), math.Int]` | What the attacker took from each victim and has not yet repaid, keyed by old address and denom. Set at genesis, by an upgrade handler, or by a governance `MsgUpdateHackedAmounts` (`SetHackedAmount`). A payout deletes the entry. |
 
 ## Delegation claim

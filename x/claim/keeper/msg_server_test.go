@@ -150,6 +150,46 @@ func (suite *KeeperTestSuite) TestLinkAddressAlreadyLinked() {
 	suite.Require().ErrorContains(err, "someone else's old_address")
 }
 
+func (suite *KeeperTestSuite) TestUnlinkAddress() {
+	oldAddr := testutil.GenAddress()
+	newAddr := testutil.GenAddress()
+	srv := keeper.NewMsgServerImpl(suite.app.ClaimKeeper)
+	suite.leak(oldAddr)
+
+	// Nothing to unlink yet, and a malformed address is refused.
+	_, err := srv.UnlinkAddress(suite.ctx, &types.MsgUnlinkAddress{Admin: suite.admin, OldAddress: oldAddr.String()})
+	suite.Require().ErrorContains(err, "is not linked")
+	_, err = srv.UnlinkAddress(suite.ctx, &types.MsgUnlinkAddress{Admin: suite.admin, OldAddress: "not-an-address"})
+	suite.Require().ErrorContains(err, "invalid old_address")
+
+	_, err = srv.LinkAddress(suite.ctx, &types.MsgLinkAddress{Admin: suite.admin, OldAddress: oldAddr.String(), NewAddress: newAddr.String()})
+	suite.Require().NoError(err)
+
+	res, err := srv.UnlinkAddress(suite.ctx, &types.MsgUnlinkAddress{Admin: suite.admin, OldAddress: oldAddr.String()})
+	suite.Require().NoError(err)
+	suite.Require().Equal(oldAddr.String(), res.OldAddress)
+	_, found := suite.app.ClaimKeeper.GetLink(suite.ctx, oldAddr)
+	suite.Require().False(found)
+
+	// Unlinked, no claim reaches the old link's address any more.
+	_, err = srv.ClaimDelegations(suite.ctx, &types.MsgClaimDelegations{Admin: suite.admin, OldAddress: oldAddr.String()})
+	suite.Require().ErrorContains(err, "is not linked")
+	_, err = srv.MigrateBankBalance(suite.ctx, &types.MsgMigrateBankBalance{Admin: suite.admin, OldAddress: oldAddr.String()})
+	suite.Require().ErrorContains(err, "is not linked")
+
+	// Unlinking twice is refused.
+	_, err = srv.UnlinkAddress(suite.ctx, &types.MsgUnlinkAddress{Admin: suite.admin, OldAddress: oldAddr.String()})
+	suite.Require().ErrorContains(err, "is not linked")
+
+	// The old address can be linked again, to another address.
+	other := testutil.GenAddress()
+	_, err = srv.LinkAddress(suite.ctx, &types.MsgLinkAddress{Admin: suite.admin, OldAddress: oldAddr.String(), NewAddress: other.String()})
+	suite.Require().NoError(err)
+	got, found := suite.app.ClaimKeeper.GetLink(suite.ctx, oldAddr)
+	suite.Require().True(found)
+	suite.Require().Equal(other, got)
+}
+
 func (suite *KeeperTestSuite) TestClaimDelegationsNoDelegations() {
 	oldAddr := testutil.GenAddress()
 	newAddr := testutil.GenAddress()
@@ -705,6 +745,10 @@ func (suite *KeeperTestSuite) TestEveryMsgIsAdminGated() {
 			_, err := srv.LinkAddress(suite.ctx, &types.MsgLinkAddress{
 				Admin: notAdmin, OldAddress: testutil.GenAddress().String(), NewAddress: testutil.GenAddress().String(),
 			})
+			return err
+		},
+		"UnlinkAddress": func() error {
+			_, err := srv.UnlinkAddress(suite.ctx, &types.MsgUnlinkAddress{Admin: notAdmin, OldAddress: oldAddr.String()})
 			return err
 		},
 		"LinkAddresses": func() error {

@@ -62,6 +62,23 @@ func (ms msgServer) LinkAddresses(ctx context.Context, msg *types.MsgLinkAddress
 	return &types.MsgLinkAddressesResponse{}, nil
 }
 
+// UnlinkAddress removes the link recorded for OldAddress, so it can be linked
+// again. It only deletes the link: nothing a claim already moved comes back.
+func (ms msgServer) UnlinkAddress(ctx context.Context, msg *types.MsgUnlinkAddress) (*types.MsgUnlinkAddressResponse, error) {
+	if err := ms.checkAdmin(ctx, msg.Admin); err != nil {
+		return nil, err
+	}
+	oldAddr, err := sdk.AccAddressFromBech32(msg.OldAddress)
+	if err != nil {
+		return nil, errorsmod.Wrapf(sdkerrors.ErrInvalidAddress, "invalid old_address %q: %s", msg.OldAddress, err)
+	}
+
+	if err := ms.RemoveLink(ctx, oldAddr); err != nil {
+		return nil, err
+	}
+	return &types.MsgUnlinkAddressResponse{OldAddress: oldAddr.String()}, nil
+}
+
 // ClaimDelegations re-keys every active delegation the linked old address
 // holds over to its new address. See Keeper.MigrateDelegations for what
 // moves and what is deliberately left behind.
