@@ -1,17 +1,16 @@
 # https://github.com/mvdan/github-actions-golang
-# a Go test runner that runs tests on two releases of Go for every platform.
+# a Go test runner that runs tests with the Go version from go.mod on every platform.
 on: [push, pull_request]
 name: Test
 jobs:
   test:
     strategy:
       matrix:
-        go-version: [1.22.x]
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
     - uses: actions/checkout@f43a0e5ff2bd294095638e18286ca9a3d1956744 # v3
     - uses: actions/setup-go@7b8cf10d4e4a01d4992d18a89f4d7dc5a3e6d6f4 # v4
       with:
-        go-version: ${{ matrix.go-version }}
+        go-version-file: go.mod
     - run: go test ./... -tags=test

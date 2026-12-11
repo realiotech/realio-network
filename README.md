@@ -29,7 +29,7 @@
   </a>
 </div>
 
-**Note**: Requires [Go 1.22.5](https://golang.org/dl/)
+**Note**: Requires [Go 1.26.11](https://golang.org/dl/)
 
 ## Description
 
@@ -43,7 +43,7 @@ Head over there and check it out.
 Node operators preparing for the blacklist fork should follow the
 [blacklist fork runbook](./docs/blacklist-fork-runbook.md), including the post-fork snapshot procedure for late-joining and lagging nodes.
 
-**Note**: Requires [Go 1.22.5+](https://golang.org/dl/)
+**Note**: Requires [Go 1.26.11+](https://golang.org/dl/)
 
 ## Versioning
 

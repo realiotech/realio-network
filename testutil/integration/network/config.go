@@ -116,7 +116,7 @@ func WithChainID(chainID evmtestconstants.ChainID) ConfigOption {
 	if !found {
 		panic(fmt.Sprintf(
 			"chain id %q not found in chain coin info; available: %v",
-			chainID,
+			chainID.ChainID,
 			testconstants.ExampleChainCoinInfo,
 		))
 	}

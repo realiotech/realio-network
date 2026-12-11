@@ -24,8 +24,10 @@ jobs:
           go-version-file: go.mod
           cache: false
       - name: golangci-lint
-        uses: golangci/golangci-lint-action@3a919529898de77ec3da873e3063ca4b10e7f5cc # v3.7.0
+        uses: golangci/golangci-lint-action@55c2c1448f86e01eaae002a5a3a9624417608d84 # v6.5.2
         with:
-          # v1.64.8 is the last v1 release and supports Go 1.24.
+          # v1.64.8 is the last v1 release. Its prebuilt binaries are built
+          # with Go 1.24, older than go.mod, so build it with the Go above.
           version: v1.64.8
+          install-mode: goinstall
 
