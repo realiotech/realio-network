@@ -52,9 +52,9 @@ type ClaimConfig struct {
 	InflowsCSV []byte
 }
 
-// MainnetClaim is the mainnet configuration. Admin is not set yet: fill in
-// the real address before this upgrade is proposed.
+// MainnetClaim is the mainnet configuration.
 var MainnetClaim = ClaimConfig{
+	Admin:      "realio1c7uvy8t8g0q920rlcy4ey2tanhjlqdd9a0kmct",
 	Attacker:   "realio1uzkdrfnjv53rt0cf4ltszffpd7mvkpd2cv794j",
 	InflowsCSV: mainnetInflowsCSV,
 }

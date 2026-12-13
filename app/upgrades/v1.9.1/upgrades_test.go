@@ -96,13 +96,6 @@ var closedWasmParams = wasmtypes.Params{
 // TestV191OnMainnet is the single step from v1.8.0: x/wasm and x/claim are
 // both installed and configured, and x/erc20 keeps its state.
 func TestV191OnMainnet(t *testing.T) {
-	admin := testutil.GenAddress().String()
-	withClaimConfig(t, &v191.MainnetClaim, v191.ClaimConfig{
-		Admin:      admin,
-		Attacker:   v191.MainnetClaim.Attacker,
-		InflowsCSV: v191.MainnetClaim.InflowsCSV,
-	})
-
 	// Before the upgrade none of these modules is in the version map.
 	realioApp, ctx, err := upgrade(t, "", []string{
 		erc20types.ModuleName, wasmtypes.ModuleName, ibcwasmtypes.ModuleName, "claim",
@@ -116,7 +109,7 @@ func TestV191OnMainnet(t *testing.T) {
 	// the incident's figures.
 	gotAdmin, ok := realioApp.ClaimKeeper.GetAdmin(ctx)
 	require.True(t, ok)
-	require.Equal(t, admin, gotAdmin.String())
+	require.Equal(t, v191.MainnetClaim.Admin, gotAdmin.String())
 	gotAttacker, ok := realioApp.ClaimKeeper.GetAttacker(ctx)
 	require.True(t, ok)
 	require.Equal(t, v191.MainnetClaim.Attacker, gotAttacker.String())
