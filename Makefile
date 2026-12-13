@@ -143,7 +143,10 @@ all: build
 
 build-all: tools build lint test vulncheck
 
-.PHONY: distclean clean build-all build
+test-unit:
+	go test ./... -tags=test
+
+.PHONY: distclean clean build-all build test-unit
 
 
 ###############################################################################
